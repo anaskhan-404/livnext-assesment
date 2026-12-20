@@ -21,6 +21,8 @@ The current implementation uses Gemini Interactions or OpenAI Responses with JSO
 
 The private Markdown knowledge document is generated from the immutable revision behind chat retrieval. Refresh publishes another revision and keeps the old document addressable. Independent search checks CC0 Wikidata records in parallel with approved directories and publications.
 
+Interactive Gemini web search uses Google Search grounding in the web service. It requires Google Search quota and shows the grounded answer, citations and Google suggestions together in a private, non-persisted result page.
+
 ## First usable research revision
 
 1. **0–3 s · Accept and dispatch.** Validate the URL and optional identity hints. Insert the research run and job in one PostgreSQL transaction. Return `202` with `runId` and `deadlineAt`. Poll status immediately and roughly once per second while active. End the waiting state at the browser's 60-second deadline even if polling fails.

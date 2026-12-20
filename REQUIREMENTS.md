@@ -8,6 +8,7 @@
 4. Download a private PDF or Markdown knowledge document from the published research revision. Ask questions of the personalized agent and receive answers supported by the same business knowledge base.
 5. Update the agent name, language, tone, formality, verbosity, and approved style guidance independently of research. Preview the communication style before saving.
 6. Refresh research or supply authorized business material when source coverage is limited. Optional video is a separate background deliverable with its own status.
+7. Use Gemini live web search for public business questions. The result and Google's associated suggestions are displayed to the requester for that search.
 
 ## Evidence and storage
 

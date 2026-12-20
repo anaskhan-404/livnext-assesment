@@ -54,11 +54,20 @@ export async function requestJson(request: NextRequest) {
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     throw new HttpError(415, "unsupported_content_type", "Send an application/json request body.");
   }
+  try {
+    return JSON.parse(await readRequestText(request)) as unknown;
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(422, "invalid_json", "Send a valid JSON request body.");
+  }
+}
+
+export async function readRequestText(request: NextRequest) {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
     throw new HttpError(413, "request_too_large", "The request body is too large.");
   }
   const reader = request.body?.getReader();
-  if (!reader) throw new HttpError(422, "invalid_json", "Send a valid JSON request body.");
+  if (!reader) return "";
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let size = 0;
   let text = "";
@@ -73,10 +82,7 @@ export async function requestJson(request: NextRequest) {
       }
       text += decoder.decode(value, { stream: true });
     }
-    return JSON.parse(text + decoder.decode()) as unknown;
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(422, "invalid_json", "Send a valid JSON request body.");
+    return text + decoder.decode();
   } finally {
     reader.releaseLock();
   }

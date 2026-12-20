@@ -12,11 +12,7 @@ const interactionSchema = z.object({
   usage: z.object({ total_input_tokens: z.int(), total_output_tokens: z.int() }).optional(),
 });
 
-export async function requestGemini({ instructions, input, schema }: {
-  instructions: string;
-  input: string;
-  schema?: Record<string, unknown>;
-}, signal: AbortSignal) {
+async function runGeminiInteraction(body: Record<string, unknown>, signal: AbortSignal, model?: string) {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new ResearchError("provider_unconfigured");
   signal.throwIfAborted();
@@ -24,13 +20,9 @@ export async function requestGemini({ instructions, input, schema }: {
     method: "POST", signal, redirect: "error", cache: "no-store",
     headers: { "x-goog-api-key": key, "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
     body: JSON.stringify({
-      model: process.env.GEMINI_RESEARCH_MODEL?.trim() || "gemini-3.1-flash-lite",
+      model: model || process.env.GEMINI_RESEARCH_MODEL?.trim() || "gemini-3.1-flash-lite",
       store: false,
-      system_instruction: instructions,
-      input,
-      generation_config: { max_output_tokens: schema ? 2600 : 1800, thinking_level: "minimal" },
-      ...(schema ? { response_format: { type: "text", mime_type: "application/json", schema } }
-        : { tools: [{ type: "url_context" }] }),
+      ...body,
     }),
   }).catch((error: unknown) => {
     signal.throwIfAborted();
@@ -41,16 +33,12 @@ export async function requestGemini({ instructions, input, schema }: {
   const parsed = interactionSchema.safeParse(await readBody(response));
   if (!parsed.success) throw new ResearchError("invalid_response");
   if (parsed.data.status !== "completed") throw new ResearchError("incomplete_response");
+  return parsed.data;
+}
+
+function outputMessages(steps: z.infer<typeof interactionSchema>["steps"]) {
   const messages = [];
-  const retrieved = new Set<string>();
-  for (const step of parsed.data.steps) {
-    if (step.type === "url_context_result") {
-      const checked = urlResult.safeParse(step);
-      if (!checked.success) throw new ResearchError("invalid_response");
-      for (const item of checked.data.result) {
-        if (item.status === "success") retrieved.add(item.url);
-      }
-    }
+  for (const step of steps) {
     if (step.type === "model_output") {
       const checked = outputStep.safeParse(step);
       if (!checked.success) throw new ResearchError("invalid_response");
@@ -74,6 +62,57 @@ export async function requestGemini({ instructions, input, schema }: {
     }
   }
   if (!messages.length) throw new ResearchError("invalid_response");
-  const usage = parsed.data.usage;
+  return messages;
+}
+
+export async function requestGemini({ instructions, input, schema }: {
+  instructions: string;
+  input: string;
+  schema?: Record<string, unknown>;
+}, signal: AbortSignal) {
+  const interaction = await runGeminiInteraction({
+    system_instruction: instructions, input,
+    generation_config: { max_output_tokens: schema ? 2600 : 1800, thinking_level: "minimal" },
+    ...(schema ? { response_format: { type: "text", mime_type: "application/json", schema } }
+      : { tools: [{ type: "url_context" }] }),
+  }, signal);
+  const retrieved = new Set<string>();
+  for (const step of interaction.steps) {
+    if (step.type !== "url_context_result") continue;
+    const checked = urlResult.safeParse(step);
+    if (!checked.success) throw new ResearchError("invalid_response");
+    for (const item of checked.data.result) {
+      if (item.status === "success") retrieved.add(item.url);
+    }
+  }
+  const messages = outputMessages(interaction.steps);
+  const usage = interaction.usage;
   return { messages, retrieved, usage: usage && { input_tokens: usage.total_input_tokens, output_tokens: usage.total_output_tokens } };
+}
+
+const searchResult = z.object({
+  result: z.array(z.object({ search_suggestions: z.string().max(100_000).optional() })).max(10),
+});
+
+export async function requestGeminiSearch(question: string, signal: AbortSignal) {
+  const interaction = await runGeminiInteraction({
+    system_instruction: [
+      "Use Google Search to answer this user-submitted question about public business information.",
+      "Prefer independent trade publications, authoritative directories and public filings when relevant.",
+      "Check that sources refer to the same business. Distinguish independent reporting from company statements.",
+      "Provide a short, plain-text answer with citations. Avoid personal or sensitive information.",
+    ].join(" "),
+    input: question,
+    tools: [{ type: "google_search" }],
+    generation_config: { max_output_tokens: 1500, thinking_level: "minimal" },
+  }, signal, process.env.GEMINI_WEB_SEARCH_MODEL?.trim());
+  const suggestions = interaction.steps.flatMap((step) =>
+    step.type === "google_search_result" ? searchResult.parse(step).result
+      .map((item) => item.search_suggestions).filter((html): html is string => Boolean(html?.trim())) : [],
+  );
+  const messages = outputMessages(interaction.steps);
+  if (!suggestions.length || !messages.some((message) => message.annotations.length)) {
+    throw new ResearchError("no_citations");
+  }
+  return { messages, suggestions };
 }

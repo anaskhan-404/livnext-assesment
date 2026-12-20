@@ -263,6 +263,15 @@ export function ChatPanel({ snapshot, businessId, profile }: { snapshot?: Snapsh
         <label className="input-shell"><input aria-label="Question for your agent" placeholder="Ask a question…" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={2000} disabled={!available || pending} /></label>
         <button className="button primary send-button" type="submit" disabled={!available || !message.trim() || pending} aria-label="Send question"><Icon name="send" size={17} /></button>
       </form>
+      <details>
+        <summary>Search the web with Gemini</summary>
+        <p className="small-note">Ask about public business information. Results open in a new tab.</p>
+        <form className="chat-form" action="/api/web-search" method="post" target="_blank" rel="noopener">
+          <label className="input-shell"><input name="question" aria-label="Gemini web search question"
+            placeholder="Ask about a business…" minLength={3} maxLength={500} required /></label>
+          <button className="button secondary" type="submit">Search web</button>
+        </form>
+      </details>
     </section>
   );
 }

@@ -7,6 +7,8 @@ import { composeAnswer } from "./answer";
 import { extract, validateExtraction } from "./extract";
 import { collectEvidence, search } from "./search";
 import { wikidataEvidence } from "./wikidata";
+import { requestGeminiSearch } from "./gemini";
+import { liveSearch, renderLiveSearch } from "./live-search";
 
 const target = new URL("https://acme.com/east");
 const hosts = new Set(["acme.com", "journal.org"]);
@@ -79,6 +81,41 @@ test("A company-wide About page keeps independent facts when its headquarters is
   });
   assert.equal(revision?.locationName, null);
   assert.equal(revision?.status, "ready");
+});
+
+test("Gemini live search shows cited output and Google suggestions without executing result markup", async (t) => {
+  const savedKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "fixture";
+  t.after(() => { if (savedKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = savedKey; });
+  const answer = "Café <em>Acme</em> was founded in 1990.";
+  const cited = "Café <em>Acme</em>";
+  const widget = '<div><a href="https://www.google.com/search?q=acme">Acme</a></div>';
+  const url = "https://grounding-api-redirect.googleusercontent.com/example";
+  const fetch = t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    assert.equal(body.store, false);
+    assert.deepEqual(body.tools, [{ type: "google_search" }]);
+    return Response.json({ status: "completed", steps: [
+      { type: "google_search_result", result: [{ search_suggestions: widget }] },
+      { type: "model_output", content: [{ type: "text", text: answer, annotations: [{
+        type: "url_citation", title: "Acme research", url, start_index: 0, end_index: Buffer.byteLength(cited),
+      }] }] },
+    ] });
+  });
+  const signal = AbortSignal.timeout(2000);
+  const result = await requestGeminiSearch("Who founded Acme?", signal);
+  const response = renderLiveSearch(result);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'none'.*sandbox/);
+  const body = await response.text();
+  assert.ok(body.includes("Café &lt;em&gt;Acme&lt;/em&gt;<sup>"));
+  assert.ok(body.includes(widget));
+  assert.ok(body.includes(url));
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 429 }));
+  const quota = await liveSearch(randomUUID(), "Who founded Acme?", signal);
+  assert.equal(quota.status, 429);
+  assert.match(await quota.text(), /quota limit/);
 });
 
 test("only inline citations on the right official path and approved host support evidence", () => {
