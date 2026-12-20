@@ -44,6 +44,8 @@ Gemini URL Context citations must refer to an exact supplied page with a success
 
 Use strict Zod validation at HTTP and provider boundaries. For model output, use structured schemas with required keys and nullable missing values, then validate business identity, evidence relationships, citation support, and rights in application code. Normalize web URLs, preserve paths where needed, and reject credentials and nonpublic targets. Treat source text as data and escape it in HTML and PDF outputs.
 
+When a location hint is absent, the submitted URL must identify a branch before a location can scope the revision. A headquarters address can appear as an organization-wide claim.
+
 ## Data and worker invariants
 
 - Persist tenants, businesses, locations, agent profiles, research runs, jobs, snapshots, sources, evidence, claims, claim-evidence joins, searchable passages, and artifacts. Scope keys and foreign keys to `tenant_id` and intersect the scope with business, location where applicable, and snapshot when reading evidence.

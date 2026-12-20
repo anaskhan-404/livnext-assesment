@@ -67,6 +67,20 @@ test("Wikidata uses referenced records from the exact business website", async (
   assert.deepEqual(await wikidataEvidence({ websiteUrl: "https://other.com/" }, signal), []);
 });
 
+test("A company-wide About page keeps independent facts when its headquarters is mentioned", () => {
+  const website = new URL("https://acme.com/about");
+  const rows = [
+    ...collectEvidence(website, "official", [message(line, website.href)], hosts),
+    ...collectEvidence(website, "external", [message(witness, "https://journal.org/acme")], hosts),
+  ];
+  const output = classification(rows.map((entry) => entry.id));
+  const revision = validateExtraction({ websiteUrl: website.href }, rows, {
+    ...output, claims: output.claims.map((claim) => ({ ...claim, locationName: null })),
+  });
+  assert.equal(revision?.locationName, null);
+  assert.equal(revision?.status, "ready");
+});
+
 test("only inline citations on the right official path and approved host support evidence", () => {
   const valid = message(line, target.href);
   const invalid = [
