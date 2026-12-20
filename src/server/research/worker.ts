@@ -51,12 +51,9 @@ async function runJob(job: ClaimedJob) {
   const fail = async (status: "failed" | "needs_input", message: string) => {
     if (!stopped()) await finishJob(job, status, { missing: [], limitations: [message] });
   };
-  const grace = new AbortController();
-  let graceTimer: ReturnType<typeof setTimeout> | undefined;
   const branch = async (name: Branch) => {
     const started = Date.now();
-    const cutoff = stageSignal(signal, Math.min(accepted + 31_000, deadline - 5000));
-    const searchSignal = name === "external" ? AbortSignal.any([cutoff, grace.signal]) : cutoff;
+    const searchSignal = stageSignal(signal, Math.min(accepted + 31_000, deadline - 5000));
     let outcome: ConnectorOutcome;
     let evidence: PublishEvidence[] = [];
     try {
@@ -65,9 +62,6 @@ async function runJob(job: ClaimedJob) {
       evidence = result.evidence;
       outcome = { status: "succeeded", evidenceCount: evidence.length };
       record(job, name, started, { evidenceCount: evidence.length, usage: result.usage, consulted: result.consulted });
-      if (name === "official" && evidence.length >= 3) {
-        graceTimer = setTimeout(() => grace.abort(), 4500);
-      }
     } catch (error) {
       const code = failureCode(error, searchSignal);
       outcome = {
@@ -120,7 +114,6 @@ async function runJob(job: ClaimedJob) {
     record(job, "publish", publishStarted, { code: published ? "published" : "lease_or_deadline" });
   } finally {
     clearInterval(heartbeat);
-    clearTimeout(graceTimer);
     lease.abort();
   }
 }

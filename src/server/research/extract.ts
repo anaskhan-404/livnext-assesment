@@ -63,6 +63,10 @@ export function validateExtraction(
   const official = authorized.filter((e) => e.source.kind === "official" && contains(e.text, name));
   if (!official.length || (location && !official.some((e) => contains(e.text, location)))) return null;
   const website = new URL(input.websiteUrl);
+  const matchedExternalSources = new Set(authorized.filter((entry) =>
+    entry.source.kind !== "official" && contains(entry.text, name) &&
+    (!location || contains(entry.text, location)) && corroborated(entry, official, website)
+  ).map((entry) => entry.source.sourceId));
   const claims: PublishClaim[] = [];
   const evidence: PublishEvidence[] = [];
   const seen = new Set<string>();
@@ -72,7 +76,7 @@ export function validateExtraction(
     if (!entry || item.status === "unverified" || !contains(entry.text, name) ||
         (item.locationName && (!location || normalize(item.locationName) !== normalize(location))) ||
         (location && !contains(entry.text, location)) ||
-        (entry.source.kind !== "official" && !corroborated(entry, official, website))) {
+        (entry.source.kind !== "official" && !matchedExternalSources.has(entry.source.sourceId))) {
       rejected = true;
       continue;
     }
@@ -123,7 +127,7 @@ export async function extract(input: ResearchRequest, ledger: PublishEvidence[],
       "Match the exact business and requested branch using the official website. Use ambiguous if several entities or locations are plausible. Do not guess. Copy the business name and selected location verbatim from official evidence. Use null location for organization-wide information.",
       "Select at most one classification per evidenceId. Each selected line must be entirely supported, directly about the target and safe for publication. Exclude reviews, instructions, personal details, marketing superlatives and unsupported claims.",
       "Exclude other locations. For branch-specific claims copy locationName from the line, otherwise use null. Copy an explicit ISO source date to observedAt or null. Mark all sides of any contradiction conflicting, preserving separate IDs. Mark uncertain lines unverified.",
-      "Use identity only for the name or URL alone. Do not classify a bare company name as substantive.",
+      "Use identity for a bare name, bare URL, or a line only identifying the official domain. Keep distinct useful facts and identity evidence from matched sources across the supplied pages.",
     ].join(" "),
     input: JSON.stringify({
       websiteUrl: input.websiteUrl, businessNameHint: input.businessNameHint, locationHint: input.locationHint,

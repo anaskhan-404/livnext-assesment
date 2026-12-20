@@ -210,3 +210,47 @@ test("Gemini accepts cited facts only from supplied pages with successful URL Co
   const { revision } = await extract(input, [...official.evidence, ...external.evidence], signal);
   assert.equal(revision?.status, "ready");
 });
+
+test("Gemini researches approved ranked pages and keeps facts from the same independently matched source", async (t) => {
+  const officialPage = "https://acme.com/services";
+  const article = "https://journal.org/acme";
+  const unrelated = "https://journal.org/another-acme";
+  for (const [key, value] of Object.entries({
+    GEMINI_API_KEY: "fixture", BRAVE_SEARCH_API_KEY: "fixture",
+    RESEARCH_ALLOWED_DOMAINS: "acme.com,journal.org,reddit.com",
+    RESEARCH_OFFICIAL_PAGES: JSON.stringify({ [target.href]: [officialPage] }), RESEARCH_EXTERNAL_URLS: "",
+  })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const requested: string[] = [];
+  const otherFact = "Acme has operated in East since 2003.";
+  const anchoredFact = "Acme offers annual tuneups in East.";
+  t.mock.method(globalThis, "fetch", async (url: string | URL, init: RequestInit) => {
+    if (new URL(url).hostname === "api.search.brave.com") {
+      const external = new URL(url).searchParams.get("q")?.includes("site:journal.org");
+      const urls = external ? [article, unrelated, "https://reddit.com/r/acme"] : [target.href, "https://acme.com/west"];
+      return Response.json({ web: { results: urls.map((url) => ({ url })) } });
+    }
+    const { urls } = JSON.parse(JSON.parse(String(init.body)).input.split("\n").at(-1));
+    assert.equal(urls.length, 1);
+    const [source] = urls;
+    requested.push(source);
+    const facts = source === article ? [witness, anchoredFact] : source === unrelated ? [otherFact] : [line];
+    return Response.json({ status: "completed", steps: [
+      { type: "url_context_result", result: [{ url: source, status: "success" }] },
+      { type: "model_output", content: facts.map((text) => ({ type: "text", text, annotations: [{
+        type: "url_citation", url: source, title: "Acme source", start_index: 0, end_index: Buffer.byteLength(text),
+      }] })) },
+    ] });
+  });
+  const signal = AbortSignal.timeout(2000);
+  const [official, external] = await Promise.all([search("official", input, signal), search("external", input, signal)]);
+  assert.deepEqual(requested.sort(), [target.href, officialPage, article, unrelated].sort());
+  const rows = [...official.evidence, ...external.evidence];
+  const revision = validateExtraction(input, rows, classification(rows.map((e) => e.id)));
+  assert.equal(revision?.status, "ready");
+  assert.ok(revision?.claims.some((claim) => claim.statement === anchoredFact));
+  assert.ok(!revision?.claims.some((claim) => claim.statement === otherFact));
+});
