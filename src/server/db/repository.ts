@@ -200,7 +200,10 @@ export async function getRunStatus(tenantId: string, runId: string): Promise<Res
     const official = connectorOutcomeSchema.parse(run.official);
     const external = connectorOutcomeSchema.parse(run.external);
     const profile = await readAgentProfile(client, tenantId, run.business_id);
-    const snapshot = await getSnapshotForRun(client, tenantId, run.business_id, runId);
+    // Publication commits the snapshot and terminal state in one transaction.
+    const snapshot = run.status === "ready" || run.status === "partial"
+      ? await getSnapshotForRun(client, tenantId, run.business_id, runId)
+      : null;
     return researchRunStatusSchema.parse({
       ...toAdmission(run),
       connectors: {
@@ -209,7 +212,9 @@ export async function getRunStatus(tenantId: string, runId: string): Promise<Res
       },
       coverage: run.expired
         ? { missing: [...new Set([...run.coverage.missing, "research"])],
-            limitations: [...run.coverage.limitations, "The research deadline elapsed. Start a new run to retry."] }
+            limitations: [...run.coverage.limitations, run.status === "queued"
+              ? "The research worker did not pick up this run. Check that the worker is running, then retry."
+              : "The research deadline elapsed. Start a new run to retry."] }
         : run.coverage,
       snapshot: snapshot ?? undefined,
       agentProfile: profile,

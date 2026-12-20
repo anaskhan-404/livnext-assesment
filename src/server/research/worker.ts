@@ -88,6 +88,10 @@ async function runJob(job: ClaimedJob) {
           return await fail("failed", "Website research requires source reuse approval. Ask the administrator to approve this host.");
         case "provider_unconfigured":
           return await fail("failed", "Research is not configured. Ask the administrator to connect the search provider.");
+        case "provider_auth_failed":
+          return await fail("failed", "The research provider rejected the credentials. Check the API key and model access.");
+        case "provider_rate_limited":
+          return await fail("failed", "The research provider's quota or rate limit was reached. Check the provider quota or retry shortly.");
         case "no_citations":
           return await fail("needs_input", "No cited official information was found. Check the website and provide a business name or branch.");
         default:
@@ -109,7 +113,7 @@ async function runJob(job: ClaimedJob) {
     if (!result.revision) return await fail("needs_input", "We could not match the business with confidence. Confirm its name, website and location.");
     if (Date.now() >= accepted + 52_000) return await fail("failed", "There was not enough time to prepare the report. Please retry.");
     if (external.outcome.reasonCode === "usage_restricted") {
-      result.revision.coverage.limitations.push("No additional approved domains were available for external research.");
+      result.revision.coverage.limitations.push("No approved external sources were configured for this research provider.");
     }
     const publishStarted = Date.now();
     const published = await publishJob(job, result.revision);

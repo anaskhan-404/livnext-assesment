@@ -39,6 +39,8 @@ The API resolves tenant membership from the authenticated principal. Account cre
 
 The initial hosted search limits evidence to operator-approved hosts and verifies returned citations before accepting evidence. Review content requires its own approved connector and permission path.
 
+Gemini URL Context citations must refer to an exact supplied page with a successful retrieval outcome on an approved host. The worker accepts only cited, same-line facts and applies the same independent identity and evidence checks as the OpenAI connector. Google Search grounding is excluded from the knowledge base. In development, admission returns `503 research_setup_required` when worker configuration is missing.
+
 Use strict Zod validation at HTTP and provider boundaries. For model output, use structured schemas with required keys and nullable missing values, then validate business identity, evidence relationships, citation support, and rights in application code. Normalize web URLs, preserve paths where needed, and reject credentials and nonpublic targets. Treat source text as data and escape it in HTML and PDF outputs.
 
 ## Data and worker invariants

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const annotationSchema = z.object({
+export const annotationSchema = z.object({
   type: z.literal("url_citation"),
   url: z.string().max(4096),
   title: z.string().max(2048),
@@ -35,14 +35,22 @@ const envelopeSchema = z.object({
 
 export class ResearchError extends Error {
   constructor(readonly code: "provider_unconfigured" | "provider_unavailable" |
-    "provider_refusal" | "invalid_response" | "incomplete_response" |
+    "provider_auth_failed" | "provider_rate_limited" | "provider_refusal" | "invalid_response" | "incomplete_response" |
     "no_citations" | "usage_restricted" | "deadline_exceeded") {
     super(code);
   }
 }
 
+export async function checkProviderResponse(response: Response) {
+  if (response.ok) return;
+  await response.body?.cancel();
+  if (response.status === 401 || response.status === 403) throw new ResearchError("provider_auth_failed");
+  if (response.status === 429) throw new ResearchError("provider_rate_limited");
+  throw new ResearchError("provider_unavailable");
+}
+
 // Bound the bytes read before JSON parsing, including chunked provider responses.
-async function readBody(response: Response) {
+export async function readBody(response: Response) {
   if (!response.body) throw new ResearchError("invalid_response");
   const decoder = new TextDecoder();
   let size = 0;
@@ -85,10 +93,7 @@ export async function requestResponse(
       ...body,
     }),
   });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new ResearchError("provider_unavailable");
-  }
+  await checkProviderResponse(response);
   const parsed = envelopeSchema.safeParse(await readBody(response));
   if (!parsed.success) throw new ResearchError("invalid_response");
   if (parsed.data.status !== "completed") throw new ResearchError("incomplete_response");

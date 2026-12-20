@@ -3,6 +3,7 @@ import { z } from "zod";
 import { researchAdmissionSchema, researchRequestSchema } from "@/lib/contracts";
 import { admitResearchRun, AdmissionLimitError, IdempotencyConflictError, listRuns } from "@/server/db/repository";
 import { handleRequest, HttpError, privateJson, requestJson, requireSameOrigin, validate } from "@/server/http";
+import { missingResearchSettings } from "@/server/research/config";
 import { requireTenant } from "@/server/session";
 
 const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._~-]{8,128}$/, {
@@ -23,6 +24,11 @@ export function POST(request: NextRequest) {
     const tenantId = await requireTenant(request);
     const idempotencyKey = validate(idempotencyKeySchema, request.headers.get("idempotency-key") ?? "");
     const input = validate(researchRequestSchema, await requestJson(request));
+    if (process.env.NODE_ENV === "development") {
+      const missing = missingResearchSettings();
+      if (missing.length) throw new HttpError(503, "research_setup_required",
+        `Research needs these settings in .env: ${missing.join(", ")}. Restart the web app and run npm run worker:dev.`, true);
+    }
     try {
       const run = await admitResearchRun(tenantId, input, idempotencyKey);
       return privateJson(researchAdmissionSchema.parse(run), 202);

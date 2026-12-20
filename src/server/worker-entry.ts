@@ -1,5 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { getPool } from "./db/connection";
+import { missingResearchSettings } from "./research/config";
 import { runNextJob } from "./research/worker";
 
 const stop = new AbortController();
@@ -23,6 +24,12 @@ async function poll() {
 }
 
 async function main() {
+  const missing = missingResearchSettings();
+  if (missing.length) {
+    console.error(JSON.stringify({ code: "worker_missing_settings", missing }));
+    process.exitCode = 1;
+    return;
+  }
   const pool = getPool("worker");
   try {
     console.info(JSON.stringify({ event: "research_worker_started", concurrency: 2 }));

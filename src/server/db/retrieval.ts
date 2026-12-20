@@ -47,29 +47,20 @@ function searchText(message: string) {
   return [...new Set(words.filter((word) => !functions.has(word)))].slice(0, 24).join(" OR ");
 }
 
-async function listClaims(client: PoolClient, scope: string[], query: string | null) {
+async function listClaims(client: PoolClient, scope: string[], forChat = false) {
   const result = await client.query<SourceRow & { id: string; kind: string; statement: string; status: string }>(
-    `WITH ranked AS (
-       SELECT c.* FROM livnext.claims AS c
-       WHERE c.tenant_id = $1 AND c.business_id = $2 AND c.snapshot_id = $3
-       ORDER BY CASE WHEN $4::text IS NULL THEN 0 ELSE ts_rank(
-           to_tsvector('simple', c.kind || ' ' || c.statement), websearch_to_tsquery('simple', $4)
-         ) END DESC, c.ordinal
-       LIMIT $5
-     )
-     SELECT c.id, c.kind, c.statement, c.status, ${sourceFields}
-     FROM ranked AS c
+    `SELECT c.id, c.kind, c.statement, c.status, ${sourceFields}
+     FROM livnext.claims AS c
      JOIN livnext.claim_evidence AS ce
        ON (ce.tenant_id, ce.business_id, ce.snapshot_id, ce.claim_id) = (c.tenant_id, c.business_id, c.snapshot_id, c.id)
      JOIN livnext.evidence AS e
        ON (e.tenant_id, e.business_id, e.snapshot_id, e.id) = (ce.tenant_id, ce.business_id, ce.snapshot_id, ce.evidence_id)
      JOIN livnext.sources AS s
        ON (s.tenant_id, s.business_id, s.snapshot_id, s.id) = (e.tenant_id, e.business_id, e.snapshot_id, e.source_id)
-     WHERE e.display_allowed AND e.retain_allowed AND ($4::text IS NULL OR e.process_allowed)
-     ORDER BY CASE WHEN $4::text IS NULL THEN 0 ELSE ts_rank(
-         to_tsvector('simple', c.kind || ' ' || c.statement), websearch_to_tsquery('simple', $4)
-       ) END DESC, c.ordinal, s.id`,
-    [...scope, query, query === null ? 100 : 16],
+     WHERE c.tenant_id = $1 AND c.business_id = $2 AND c.snapshot_id = $3
+       AND e.display_allowed AND e.retain_allowed AND (NOT $4::boolean OR e.process_allowed)
+     ORDER BY c.ordinal, s.id`,
+    [...scope, forChat],
   );
   type ClaimWithSources = { id: string; kind: string; statement: string; status: string; citations: Citation[] };
   const claims = new Map<string, ClaimWithSources>();
@@ -110,7 +101,7 @@ export async function getSnapshotForRun(
   );
   const snapshot = result.rows[0];
   if (!snapshot) return null;
-  const claims = await listClaims(client, [tenantId, businessId, snapshot.id], null);
+  const claims = await listClaims(client, [tenantId, businessId, snapshot.id]);
   const citations = [...new Map(claims.flatMap((claim) => claim.citations)
     .map((citation) => [citation.sourceId, citation])).values()];
   return {
@@ -148,7 +139,7 @@ export async function retrieveChatContext(
     const profile = await readAgentProfile(client, tenantId, businessId);
     if (!profile) return { chatAvailable: false };
     const query = searchText(message);
-    const claims = await listClaims(client, scope, query);
+    const claims = await listClaims(client, scope, true);
     const passages = await listPassages(client, scope, query);
     return {
       chatAvailable: true,

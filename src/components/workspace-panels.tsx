@@ -40,10 +40,14 @@ const chatLabels = {
   needs_location: "Location needed",
 };
 
+export class WorkspaceRequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 export async function workspaceRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: "no-store", ...init });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error?.message ?? "The request could not be completed. Please try again.");
+  if (!response.ok) throw new WorkspaceRequestError(response.status, payload?.error?.message ?? "The request could not be completed. Please try again.");
   if (!payload) throw new Error("The server returned an empty response. Please try again.");
   return payload as T;
 }
@@ -98,21 +102,24 @@ export function RunProgress({ run, timedOut, secondsLeft, networkError, onCheck 
   const stages = [
     { label: "Official website", icon: "globe", step: connectors?.official },
     { label: "External sources", icon: "research", step: connectors?.external },
-    { label: "Publication", icon: "report", step: undefined },
+    { label: "Knowledge document and chat", icon: "report", step: undefined },
   ] as const;
+  const publishing = status === "running" && connectors && Object.values(connectors)
+    .every((step) => step.status !== "pending" && step.status !== "running");
 
   return (
     <section className="panel steps-panel">
       <div className="panel-heading-row">
         <PanelHeading icon="clock" title="Research progress" subtitle={run ? websiteLabel(run.websiteUrl) : "Submitting your website"} />
+        {status === "queued" && !timedOut && <span className="tag status-queued">Queued</span>}
         {finished && <span className={`tag status-${status}`}>{runLabels[status]}</span>}
         {!finished && !timedOut && <span className="tag"><Icon name="clock" size={14} /> {secondsLeft}s</span>}
       </div>
       <ol className="steps-list progress-list" aria-live="polite" aria-atomic="true">
         {stages.map(({ label, icon, step }) => (
           <li key={label}>
-            <span className="step-number"><Icon name={step?.status === "succeeded" || (label === "Publication" && status === "ready") ? "check" : icon} size={15} /></span>
-            <div><strong>{label}</strong><p>{step ? networkError && !finished ? "Status check interrupted" : connectorLabels[step.status] : label === "Publication" && status === "ready" ? "Published" : label === "Publication" && status === "partial" ? "Partial revision published" : finished ? "See research outcome" : "Waiting"}{step?.evidenceCount ? ` · ${step.evidenceCount} evidence item${step.evidenceCount === 1 ? "" : "s"}` : ""}</p></div>
+            <span className="step-number"><Icon name={step?.status === "succeeded" || (icon === "report" && status === "ready") ? "check" : icon} size={15} /></span>
+            <div><strong>{label}</strong><p>{step ? connectorLabels[step.status] : icon === "report" && status === "ready" ? "Published" : icon === "report" && status === "partial" ? "Partial revision published" : icon === "report" && publishing ? "Verifying evidence and preparing the PDF" : finished ? "See research outcome" : "Waiting"}{step?.evidenceCount ? ` · ${step.evidenceCount} evidence item${step.evidenceCount === 1 ? "" : "s"}` : ""}</p></div>
           </li>
         ))}
       </ol>
@@ -199,7 +206,7 @@ export function ReportLink({ businessId, snapshot, onCheck }: { businessId: stri
   if (snapshot.pdfStatus !== "ready") {
     return <div className="report-actions"><span className="tag status-partial"><Icon name="report" size={16} />{snapshot.pdfStatus === "pending" ? "PDF preparing" : "PDF unavailable"}</span><button className="text-button" type="button" onClick={() => void check()} disabled={checking}><Icon name="refresh" size={16} /> {checking ? "Checking PDF…" : "Check PDF status"}</button>{note && <span className="small-note" role="status">{note}</span>}</div>;
   }
-  return <a className="button secondary" href={`/api/businesses/${encodeURIComponent(businessId)}/snapshots/${encodeURIComponent(snapshot.snapshotId)}/report`}><Icon name="download" size={17} /> Download PDF</a>;
+  return <a className="button secondary" href={`/api/businesses/${encodeURIComponent(businessId)}/snapshots/${encodeURIComponent(snapshot.snapshotId)}/report`}><Icon name="download" size={17} /> Download knowledge PDF</a>;
 }
 
 export function ChatPanel({ snapshot, businessId, profile }: { snapshot?: Snapshot; businessId?: string; profile: AgentProfile }) {

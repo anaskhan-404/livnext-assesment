@@ -149,3 +149,53 @@ test("Responses payloads use filtered web tools then strict tool-free classifica
   assert.equal(result.revision?.evidence.length, 2);
   await assert.rejects(search("official", input, AbortSignal.abort()), { name: "AbortError" });
 })
+
+test("Gemini accepts cited facts only from supplied pages with successful URL Context retrieval", async (t) => {
+  for (const [key, value] of Object.entries({
+    GEMINI_API_KEY: "fixture", RESEARCH_ALLOWED_DOMAINS: "acme.com,journal.org",
+    RESEARCH_EXTERNAL_URLS: "https://journal.org/acme,https://not-approved.org/acme",
+  })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const officialLine = "Acme offers vélo repairs in East.";
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/interactions");
+    assert.equal(new Headers(init.headers).get("x-goog-api-key"), "fixture");
+    const body = JSON.parse(String(init.body));
+    assert.equal(body.store, false);
+    const payload = JSON.parse(body.input);
+    if (body.response_format) {
+      assert.equal(body.tools, undefined);
+      assert.equal(body.response_format.mime_type, "application/json");
+      const text = JSON.stringify(classification(payload.evidence.map((e: { evidenceId: string }) => e.evidenceId)));
+      return Response.json({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text }] }] });
+    }
+    assert.deepEqual(body.tools, [{ type: "url_context" }]);
+    const external = Boolean(payload.targetHost);
+    const source = external ? "https://journal.org/acme" : target.href;
+    assert.deepEqual(payload.urls, [source]);
+    const rows = [
+      { url: source, status: "success", line: external ? witness : officialLine },
+      { url: new URL("?other=1", source).href, status: "success", line: "Acme is open 24 hours in East." },
+      { url: "https://journal.org/unfetched", status: "error", line: "Acme gives free repairs in East." },
+    ];
+    const content = rows.map((row) => {
+      const prefix = "Résumé\n";
+      return { type: "text", text: prefix + row.line, annotations: [{ type: "url_citation", url: row.url,
+        title: "Source", start_index: Buffer.byteLength(prefix), end_index: Buffer.byteLength(prefix + row.line) }] };
+    });
+    return Response.json({ status: "completed", steps: [
+      { type: "url_context_result", result: rows }, { type: "model_output", content },
+    ] });
+  });
+  const signal = AbortSignal.timeout(2000);
+  const official = await search("official", input, signal);
+  const external = await search("external", input, signal);
+  assert.deepEqual(official.evidence.map((e) => e.text), [officialLine]);
+  assert.deepEqual(external.evidence.map((e) => e.text), [witness]);
+  assert.equal(official.evidence[0].source.provider, "gemini");
+  const { revision } = await extract(input, [...official.evidence, ...external.evidence], signal);
+  assert.equal(revision?.status, "ready");
+});

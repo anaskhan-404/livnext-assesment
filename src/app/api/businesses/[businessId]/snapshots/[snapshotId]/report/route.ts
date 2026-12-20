@@ -20,7 +20,7 @@ export function GET(request: NextRequest, context: { params: Promise<{ businessI
       headers: {
         "Cache-Control": "private, no-store",
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="livnext-${params.snapshotId}.pdf"`,
+        "Content-Disposition": `attachment; filename="livnext-knowledge-${params.snapshotId}.pdf"`,
         "X-Content-Type-Options": "nosniff",
       },
     });

@@ -86,6 +86,12 @@ async function resolveLocation(client: PoolClient, job: ClaimedJob, name: string
 
 const substantiveKinds = new Set(["services", "products", "hours", "pricing", "location", "description", "contact"]);
 
+function containsName(text: string, name: string) {
+  const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const normalized = normalize(name);
+  return Boolean(normalized) && ` ${normalize(text)} `.includes(` ${normalized} `);
+}
+
 export async function publishJob(job: ClaimedJob, revision: PublishRevision) {
   const input = publishRevisionSchema.parse(revision);
   const ledger = new Map(input.evidence
@@ -104,7 +110,10 @@ export async function publishJob(job: ClaimedJob, revision: PublishRevision) {
   const referencedEvidence = new Set(claims.flatMap((claim) => claim.evidenceIds));
   const evidence = [...referencedEvidence].flatMap((id) => ledger.get(id) ?? []);
   const exportable = claims.filter((claim) => claim.evidenceIds.every((id) => ledger.get(id)?.permissions.export));
-  const safeTitle = exportable.some((claim) => claim.kind === "identity");
+  const safeTitle = exportable.some((claim) => claim.kind === "identity" || claim.evidenceIds.some((id) => {
+    const entry = ledger.get(id);
+    return entry?.source.kind === "official" && containsName(entry.text, input.businessName);
+  }));
   const safeLocation = safeTitle && exportable.some((claim) => claim.kind === "location");
   const acceptedSnapshot = await tenantTransaction(job.tenantId, async (client) => {
     if (!await lockActiveJob(client, job)) return null;

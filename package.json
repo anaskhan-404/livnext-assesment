@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "worker:build": "tsc -p tsconfig.worker.json",
+    "worker:dev": "npm run worker:build && node --env-file=.env dist/worker/server/worker-entry.js",
     "worker": "node dist/worker/server/worker-entry.js"
   },
   "dependencies": {

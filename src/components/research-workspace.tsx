@@ -1,9 +1,9 @@
 ﻿"use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { defaultAgentProfile, publicWebsiteUrlSchema, type ResearchAdmission, type ResearchRunStatus } from "@/lib/contracts";
 import {
-  AgentPanel, ChatPanel, PanelHeading, ReadySteps, ReportLink, RunProgress, SnapshotPanel,
+  AgentPanel, ChatPanel, PanelHeading, ReadySteps, ReportLink, RunProgress, SnapshotPanel, WorkspaceRequestError,
   formatDate, isActive, runLabels, websiteLabel, workspaceRequest, type VersionedProfile,
 } from "./workspace-panels";
 import { Icon, type IconName } from "./workspace-icons";
@@ -12,6 +12,9 @@ const initialWindow = 60000;
 const resultRenderAllowance = 500;
 const defaultProfile: VersionedProfile = { profile: defaultAgentProfile, version: 1 };
 const lastRunStorageKey = "livnext.lastRun";
+const subscribeToHydration = () => () => {};
+const browserSnapshot = () => true;
+const serverSnapshot = () => false;
 
 const views = [
   { key: "overview", label: "Overview", icon: "overview" },
@@ -61,6 +64,7 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 export function ResearchWorkspace() {
+  const hydrated = useSyncExternalStore(subscribeToHydration, browserSnapshot, serverSnapshot);
   const [view, setView] = useState<View>("overview");
   const [session, setSession] = useState<"loading" | "signed-out" | "signed-in">("loading");
   const [history, setHistory] = useState<ResearchAdmission[]>([]);
@@ -89,11 +93,13 @@ export function ResearchWorkspace() {
   const websiteInput = useRef<HTMLInputElement>(null);
   const businessNameInput = useRef<HTMLInputElement>(null);
   const attempt = useRef<{ body: string; key: string }>(null);
+  const pendingResearch = useRef<ResearchForm>(null);
   const admissionController = useRef<{ controller: AbortController; deadline: number }>(null);
 
   const current = details?.runId === selected?.runId ? details : undefined;
   const run = submitting ? undefined : current ?? selected;
-  const prior = previousRevision?.businessId === selected?.businessId ? previousRevision : undefined;
+  const prior = previousRevision && selected && previousRevision.businessId === selected.businessId &&
+    previousRevision.acceptedAt < selected.acceptedAt ? previousRevision : undefined;
   const snapshotRun = current?.snapshot ? current : prior;
   const snapshot = snapshotRun?.snapshot;
   const businessId = selected?.businessId;
@@ -103,8 +109,32 @@ export function ResearchWorkspace() {
   const seconds = deadline ? Math.max(0, Math.ceil((deadline - time) / 1000)) : 0;
   const timedOut = deadline !== undefined && seconds === 0;
   const waiting = !timedOut && (submitting || isActive(run?.status));
+  const trackDeadline = submitting || !run || isActive(run.status);
   const activeRunId = selected?.runId;
   const previousRunId = history.find((item) => item.businessId === businessId && item.runId !== activeRunId && (!selected || item.acceptedAt < selected.acceptedAt) && (item.status === "ready" || item.status === "partial"))?.runId;
+
+  const restoreHistory = useEffectEvent((runs: ResearchAdmission[]) => {
+    setHistory((items) => {
+      const byId = new Map(runs.map((item) => [item.runId, item]));
+      for (const item of items) {
+        const fetched = byId.get(item.runId);
+        if (!fetched || (isActive(fetched.status) && !isActive(item.status))) byId.set(item.runId, item);
+      }
+      return [...byId.values()].sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt)).slice(0, 50);
+    });
+    setHistoryError("");
+    if (activeRunId || admissionController.current) return;
+    const lastRun = readLastRun();
+    const restored = runs.find((item) => item.runId === lastRun?.runId) ?? runs[0];
+    if (!restored) return;
+    setSelected(restored);
+    setForm(formFromRun(restored));
+    setHintsOpen(Boolean(restored.businessNameHint || restored.locationHint));
+    setTime(Date.now());
+    const browserDeadline = restoredDeadline(restored, lastRun);
+    setDeadline(browserDeadline);
+    rememberLastRun({ runId: restored.runId, browserDeadline });
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -120,30 +150,16 @@ export function ResearchWorkspace() {
   useEffect(() => {
     if (session !== "signed-in") return;
     const controller = new AbortController();
-    workspaceRequest<{ runs: ResearchAdmission[] }>("/api/research-runs", { signal: controller.signal })
+    workspaceRequest<{ runs: ResearchAdmission[] }>("/api/research-runs", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) })
       .then(({ runs }) => {
-        if (controller.signal.aborted) return;
-        setHistory(runs);
-        setHistoryError("");
-        if (activeRunId || admissionController.current) return;
-        const lastRun = readLastRun();
-        const restored = runs.find((item) => item.runId === lastRun?.runId) ?? runs[0];
-        if (restored) {
-          setSelected(restored);
-          setForm(formFromRun(restored));
-          setHintsOpen(Boolean(restored.businessNameHint || restored.locationHint));
-          setTime(Date.now());
-          const browserDeadline = restoredDeadline(restored, lastRun);
-          setDeadline(browserDeadline);
-          rememberLastRun({ runId: restored.runId, browserDeadline });
-        }
+        if (!controller.signal.aborted) restoreHistory(runs);
       })
       .catch((error) => { if (!controller.signal.aborted) setHistoryError(errorMessage(error, "Could not load the research history.")); });
     return () => controller.abort();
-  }, [session, historyCheck, activeRunId]);
+  }, [session, historyCheck]);
 
   useEffect(() => {
-    if (!deadline) return;
+    if (!deadline || !trackDeadline) return;
     const updateClock = () => setTime(Date.now());
     const timer = window.setInterval(updateClock, 1000);
     const expiration = window.setTimeout(() => {
@@ -157,12 +173,13 @@ export function ResearchWorkspace() {
       window.clearTimeout(expiration);
       document.removeEventListener("visibilitychange", updateClock);
     };
-  }, [deadline]);
+  }, [deadline, trackDeadline]);
 
   useEffect(() => {
     if (session !== "signed-in" || !activeRunId) return;
     const controller = new AbortController();
     let nextCheck: number | undefined;
+    let failures = 0;
     async function check() {
       try {
         const status = await workspaceRequest<ResearchRunStatus>(`/api/research-runs/${encodeURIComponent(activeRunId!)}`, {
@@ -170,6 +187,7 @@ export function ResearchWorkspace() {
         });
         if (controller.signal.aborted) return;
         setDetails(status);
+        failures = 0;
         setPollError(false);
         setHistory((items) => items.map((item) => item.runId === status.runId ? { ...item, status: status.status } : item));
         if (isActive(status.status) && deadline && Date.now() < deadline) {
@@ -178,7 +196,7 @@ export function ResearchWorkspace() {
       } catch {
         if (controller.signal.aborted) return;
         setPollError(true);
-        if (deadline && Date.now() < deadline) nextCheck = window.setTimeout(check, 1000);
+        if (deadline && Date.now() < deadline) nextCheck = window.setTimeout(check, Math.min(1000 * 2 ** failures++, 4000));
       }
     }
     void check();
@@ -234,8 +252,11 @@ export function ResearchWorkspace() {
         signal: AbortSignal.timeout(10000),
       });
       if (!result.authenticated) throw new Error("The workspace session could not be started.");
+      const pending = pendingResearch.current;
+      pendingResearch.current = null;
       setSession("signed-in");
       signInDialog.current?.close();
+      if (pending) void startResearch(pending, true);
     } catch (error) {
       setSignInError(errorMessage(error, "The request timed out. Please try again."));
     } finally {
@@ -244,36 +265,44 @@ export function ResearchWorkspace() {
     }
   }
 
+  function clearWorkspace() {
+    setSession("signed-out");
+    setSelected(undefined);
+    setDetails(undefined);
+    setHistory([]);
+    setHistoryError("");
+    setDeadline(undefined);
+    setPreviousRevision(undefined);
+    setSavedProfile(undefined);
+    setDraftProfile(defaultProfile);
+    attempt.current = null;
+    rememberLastRun();
+  }
+
   async function signOut() {
     setAccountError("");
     try {
       const response = await fetch("/api/session", { method: "DELETE", signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error("Could not sign out. Please try again.");
-      setSession("signed-out");
-      setSelected(undefined);
-      setDetails(undefined);
-      setHistory([]);
-      setHistoryError("");
-      setDeadline(undefined);
-      setPreviousRevision(undefined);
-      setSavedProfile(undefined);
-      setDraftProfile(defaultProfile);
+      clearWorkspace();
       setForm(emptyForm);
       setSubmitError("");
       setView("overview");
-      attempt.current = null;
-      rememberLastRun();
     } catch (error) { setAccountError(errorMessage(error, "Could not sign out. Please try again.")); }
   }
 
-  async function startResearch(input: ResearchForm) {
-    if (submitting || waiting) return;
-    if (session !== "signed-in") { openSignIn(); return; }
+  async function startResearch(input: ResearchForm, signedIn = session === "signed-in") {
+    if (admissionController.current || submitting || waiting) return;
     const url = input.websiteUrl.trim();
     const parsed = publicWebsiteUrlSchema.safeParse(/^[a-z][a-z\d+.-]*:\/\//i.test(url) ? url : `https://${url}`);
     if (!parsed.success) {
       setSubmitError("Enter a public business website, such as example.com.");
       websiteInput.current?.focus();
+      return;
+    }
+    if (!signedIn) {
+      pendingResearch.current = input;
+      openSignIn();
       return;
     }
     const body = JSON.stringify({
@@ -282,7 +311,6 @@ export function ResearchWorkspace() {
       ...(input.locationHint.trim() && { locationHint: input.locationHint.trim() }),
       ...(!businessId && { agentProfile: draftProfile.profile }),
     });
-    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
     const submittedAt = Date.now();
     const browserDeadline = submittedAt + initialWindow - resultRenderAllowance;
     setTime(submittedAt);
@@ -293,6 +321,10 @@ export function ResearchWorkspace() {
     const controller = new AbortController();
     admissionController.current = { controller, deadline: browserDeadline };
     try {
+      if (attempt.current?.body !== body) {
+        const random = crypto.getRandomValues(new Uint8Array(16));
+        attempt.current = { body, key: Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("") };
+      }
       const accepted = await workspaceRequest<ResearchAdmission>("/api/research-runs", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": attempt.current.key },
@@ -310,6 +342,11 @@ export function ResearchWorkspace() {
       setPollAgain((value) => value + 1);
     } catch (error) {
       setSubmitError(errorMessage(error, "Submission did not finish within 60 seconds. Retry to check the same request."));
+      if (error instanceof WorkspaceRequestError && error.status === 401) {
+        clearWorkspace();
+        pendingResearch.current = input;
+        openSignIn();
+      }
     } finally {
       admissionController.current = null;
       setSubmitting(false);
@@ -347,11 +384,11 @@ export function ResearchWorkspace() {
   const websiteForm = (
     <section className="panel start-panel" id="start-panel">
       <PanelHeading icon="globe" title="Research a business" subtitle="Enter a public website to start building its profile." />
-      <form className="research-form" onSubmit={(event) => { event.preventDefault(); void startResearch(form); }}>
+      <form className="research-form" method="post" onSubmit={(event) => { event.preventDefault(); void startResearch(form); }}>
         <label className="field-label" htmlFor="website-url">Business website</label>
         <div className="url-row">
           <div className="input-shell url-field"><Icon name="link" size={18} /><input ref={websiteInput} id="website-url" placeholder="https://example.com" value={form.websiteUrl} onChange={(event) => updateForm("websiteUrl", event.target.value)} inputMode="url" autoComplete="url" maxLength={2048} required /></div>
-          <button className="button primary start-button" type="submit" disabled={waiting}>{waiting ? "Research in progress" : "Start research"} <Icon name="arrow" size={17} /></button>
+          <button className="button primary start-button" type="submit" disabled={!hydrated || waiting}>{waiting ? "Research in progress" : "Start research"} <Icon name="arrow" size={17} /></button>
         </div>
         <button className="text-button hint-toggle" type="button" aria-expanded={hintsOpen} aria-controls="identity-hints" onClick={() => setHintsOpen(!hintsOpen)}><Icon name={hintsOpen ? "down" : "plus"} size={16} /> Business name or location hints <span className="optional">Optional</span></button>
         <div className="field-pair" id="identity-hints" hidden={!hintsOpen}>
@@ -365,6 +402,12 @@ export function ResearchWorkspace() {
 
   const researchProgress = (run || submitting || (timedOut && !submitError)) ?
     <RunProgress run={run} timedOut={timedOut} secondsLeft={seconds} networkError={pollError} onCheck={() => setPollAgain((value) => value + 1)} /> : <ReadySteps />;
+
+  const researchNotice = !submitting && (current?.status === "needs_input" ? (
+    <div className="notice"><Icon name="pin" size={20} /><div><strong>Confirm the business or location</strong><p>Add the business name or a location hint, then start a new run.</p></div><button type="button" className="button secondary" onClick={focusHints}>Add hints</button></div>
+  ) : current?.status === "failed" && (
+    <div className="notice"><Icon name="alert" size={20} /><div><strong>Research could not be completed</strong><p>{current.coverage.limitations[0] ?? "Check the website and start another run."}</p></div><button type="button" className="button secondary" onClick={() => void startResearch(formFromRun(current))} disabled={waiting}><Icon name="refresh" size={17} /> Retry research</button></div>
+  ));
 
   const historyPanel = (
     <section className="panel history-panel">
@@ -416,8 +459,7 @@ export function ResearchWorkspace() {
               </div>
             </section>
             <div className="content-grid start-grid">{websiteForm}{researchProgress}</div>
-            {current?.status === "needs_input" && <div className="notice"><Icon name="pin" size={20} /><div><strong>Confirm the business or location</strong><p>Add the business name or a location hint, then start a new run.</p></div><button type="button" className="button secondary" onClick={focusHints}>Add hints</button></div>}
-            {current?.status === "failed" && <div className="notice"><Icon name="alert" size={20} /><div><strong>Research could not be completed</strong><p>{current.coverage.limitations[0] ?? "Check the website and start another run."}</p></div><button type="button" className="button secondary" onClick={() => void startResearch(formFromRun(current))} disabled={waiting}><Icon name="refresh" size={17} /> Retry research</button></div>}
+            {researchNotice}
             <div className="section-heading knowledge-heading"><div><h2>Research results</h2>{snapshot && prior?.snapshot === snapshot && <p>Showing your previous published revision.</p>}</div>
               {snapshot && snapshotRun && <div className="report-actions"><button type="button" className="button secondary" disabled={waiting} onClick={() => void startResearch(formFromRun(current ?? snapshotRun))}><Icon name="refresh" size={17} /> Refresh research</button><ReportLink businessId={snapshotRun.businessId} snapshot={snapshot} onCheck={checkReport} /></div>}
               {!snapshot && <button type="button" className="text-button" onClick={() => navigate("knowledge")}>Open library <Icon name="arrow" size={17} /></button>}
@@ -427,6 +469,8 @@ export function ResearchWorkspace() {
           {view === "research" && <>
             <div className="section-heading page-heading"><div><h1>Research</h1><p>Start a new run or revisit earlier work.</p></div></div>
             <div className="content-grid start-grid">{websiteForm}{researchProgress}</div>
+            {researchNotice}
+            {current?.snapshot && <button type="button" className="button secondary" onClick={() => navigate("knowledge")}>View knowledge document <Icon name="arrow" size={17} /></button>}
             {historyPanel}
           </>}
           {view === "knowledge" && <>
@@ -441,7 +485,7 @@ export function ResearchWorkspace() {
         </main>
       </div>
 
-      <dialog className="sign-in-dialog" ref={signInDialog} aria-labelledby="workspace-sign-in-title" onClose={() => { setCredential(""); setSignInError(""); }}>
+      <dialog className="sign-in-dialog" ref={signInDialog} aria-labelledby="workspace-sign-in-title" onClose={() => { pendingResearch.current = null; setCredential(""); setSignInError(""); }}>
         <div className="dialog-heading"><PanelHeading icon="key" title={authMode === "sign-up" ? "Create your account" : "Sign in to Livnext"} subtitle={authMode === "access-token" ? "Enter your workspace access token." : undefined} titleId="workspace-sign-in-title" /><button type="button" className="icon-button" onClick={() => signInDialog.current?.close()} aria-label="Close account dialog"><Icon name="close" size={19} /></button></div>
         <form className="agent-form" onSubmit={authenticate}>
           {authMode !== "access-token" && <label className="field">Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required autoFocus /></label>}

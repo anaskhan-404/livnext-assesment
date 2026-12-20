@@ -46,6 +46,13 @@ function words(text: string) {
   return text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
+function singular(word: string) {
+  if (/^[a-z]{3,}ies$/.test(word)) return word.slice(0, -3) + "y";
+  if (/^[a-z]{4,}(?:ches|shes|sses|xes|zes)$/.test(word)) return word.slice(0, -2);
+  if (/^[a-z]{4,}[^sui]s$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+
 const common = new Set(words(
   "can could would will should you please about find tell show more details information business company their they that what whats this which does have has offer there your with from when how are the and for any who available where give know help want need overview summary its list",
 ));
@@ -55,14 +62,14 @@ function rankClaims(context: AvailableContext, message: string) {
   const ignored = new Set([...common, ...words(context.businessName), ...words(context.locationName ?? "")]);
   const keywords = Array.from(new Set(words(message).filter((w) =>
     w.length > 2 && !ignored.has(w) && !sought.some(([, pattern]) => pattern.test(w)),
-  )));
+  ).map(singular)));
   const overview = !sought.length && !keywords.length && /\b(about|what|who|overview|summary|business|company)\b/i.test(message);
   const candidates: { claim: PublishedClaim; score: number }[] = [];
   for (const raw of context.claims) {
     const checked = publishedClaimSchema.safeParse(raw);
     if (!checked.success) continue;
     const claim = checked.data;
-    const tokens = new Set(words(claim.statement));
+    const tokens = new Set(words(claim.statement).map(singular));
     const matches = keywords.filter((w) => tokens.has(w)).length;
     const topical = sought.some(([kind, pattern]) => kind === claim.kind || pattern.test(claim.statement));
     if (sought.length && !topical) continue;
