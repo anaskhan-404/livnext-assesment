@@ -32,6 +32,10 @@ export async function requestGemini({ instructions, input, schema }: {
       ...(schema ? { response_format: { type: "text", mime_type: "application/json", schema } }
         : { tools: [{ type: "url_context" }] }),
     }),
+  }).catch((error: unknown) => {
+    signal.throwIfAborted();
+    if (error instanceof TypeError) throw new ResearchError("provider_unavailable");
+    throw error;
   });
   await checkProviderResponse(response);
   const parsed = interactionSchema.safeParse(await readBody(response));

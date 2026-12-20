@@ -29,7 +29,7 @@ The current implementation uses Gemini Interactions or OpenAI Responses with JSO
 
 These are elapsed-time budgets from admission planning, with browser measurements beginning at submission. Use a server deadline and absolute cutoffs in the worker. Use explicit abort signals and disable automatic SDK retries on the deadline path. Meter queue delay, provider latency, PDF generation, and client delivery separately.
 
-Gemini follows the same search budget with URL Context on the submitted official page and a separate request for up to four configured external URLs. A branch with no configured external pages is skipped. Google Search grounding is excluded from persisted evidence.
+Gemini follows the same search budget with URL Context on the submitted official page and a separate request for up to four configured external URLs. A branch with no configured external pages is skipped. Retry missing citations or transient provider failures once within the same branch deadline. Google Search grounding is excluded from persisted evidence.
 
 ## Persistence, retrieval, and media
 

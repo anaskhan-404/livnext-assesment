@@ -160,12 +160,14 @@ test("Gemini accepts cited facts only from supplied pages with successful URL Co
     t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
   }
   const officialLine = "Acme offers vélo repairs in East.";
+  let officialAttempts = 0;
+  let externalAttempts = 0;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/interactions");
     assert.equal(new Headers(init.headers).get("x-goog-api-key"), "fixture");
     const body = JSON.parse(String(init.body));
     assert.equal(body.store, false);
-    const payload = JSON.parse(body.input);
+    const payload = JSON.parse(body.response_format ? body.input : body.input.split("\n").at(-1));
     if (body.response_format) {
       assert.equal(body.tools, undefined);
       assert.equal(body.response_format.mime_type, "application/json");
@@ -173,7 +175,14 @@ test("Gemini accepts cited facts only from supplied pages with successful URL Co
       return Response.json({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text }] }] });
     }
     assert.deepEqual(body.tools, [{ type: "url_context" }]);
+    assert.match(body.input, /URL Context/);
     const external = Boolean(payload.targetHost);
+    if (external && ++externalAttempts === 1) throw new TypeError("fixture connection failure");
+    if (!external && ++officialAttempts === 1) {
+      return Response.json({ status: "completed", steps: [{
+        type: "model_output", content: [{ type: "text", text: officialLine + " [1]" }],
+      }] });
+    }
     const source = external ? "https://journal.org/acme" : target.href;
     assert.deepEqual(payload.urls, [source]);
     const rows = [
@@ -193,6 +202,8 @@ test("Gemini accepts cited facts only from supplied pages with successful URL Co
   const signal = AbortSignal.timeout(2000);
   const official = await search("official", input, signal);
   const external = await search("external", input, signal);
+  assert.equal(officialAttempts, 2);
+  assert.equal(externalAttempts, 2);
   assert.deepEqual(official.evidence.map((e) => e.text), [officialLine]);
   assert.deepEqual(external.evidence.map((e) => e.text), [witness]);
   assert.equal(official.evidence[0].source.provider, "gemini");
