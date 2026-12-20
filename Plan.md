@@ -29,7 +29,7 @@ The current implementation uses Gemini Interactions or OpenAI Responses with JSO
 
 These are elapsed-time budgets from admission planning, with browser measurements beginning at submission. Use a server deadline and absolute cutoffs in the worker. Use explicit abort signals and disable automatic SDK retries on the deadline path. Meter queue delay, provider latency, PDF generation, and client delivery separately.
 
-Gemini researches the submitted page and up to two more official pages, plus up to three independent pages. The worker may use configured pages and optional Brave Search URL discovery on approved hosts. Preselected pages take precedence. Retrieval and one bounded retry per page run in parallel and preserve successful evidence if another page fails. Google Search grounding is excluded from persisted evidence.
+Gemini researches the submitted page and up to two more official pages, plus up to three independent pages. The worker may use configured pages and optional Brave Search URL discovery on approved hosts. Preselected pages take precedence. Pages run in parallel with one bounded retry for missing citations, a missing domain identity line when a business name was supplied, or a transient provider failure. Usable first-attempt evidence remains available for identity validation. Google Search grounding is excluded from persisted evidence.
 
 ## Persistence, retrieval, and media
 

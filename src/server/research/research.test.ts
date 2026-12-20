@@ -237,7 +237,9 @@ test("Gemini researches approved ranked pages and keeps facts from the same inde
     assert.equal(urls.length, 1);
     const [source] = urls;
     requested.push(source);
-    const facts = source === article ? [witness, anchoredFact] : source === unrelated ? [otherFact] : [line];
+    const facts = source === article
+      ? requested.filter((url) => url === article).length === 1 ? [anchoredFact] : [witness, anchoredFact]
+      : source === unrelated ? [otherFact] : [line];
     return Response.json({ status: "completed", steps: [
       { type: "url_context_result", result: [{ url: source, status: "success" }] },
       { type: "model_output", content: facts.map((text) => ({ type: "text", text, annotations: [{
@@ -246,8 +248,9 @@ test("Gemini researches approved ranked pages and keeps facts from the same inde
     ] });
   });
   const signal = AbortSignal.timeout(2000);
-  const [official, external] = await Promise.all([search("official", input, signal), search("external", input, signal)]);
-  assert.deepEqual(requested.sort(), [target.href, officialPage, article, unrelated].sort());
+  const request = { ...input, businessNameHint: "Acme" };
+  const [official, external] = await Promise.all([search("official", request, signal), search("external", request, signal)]);
+  assert.deepEqual(requested.sort(), [target.href, officialPage, article, article, unrelated, unrelated].sort());
   const rows = [...official.evidence, ...external.evidence];
   const revision = validateExtraction(input, rows, classification(rows.map((e) => e.id)));
   assert.equal(revision?.status, "ready");
