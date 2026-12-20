@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Livnext Business Research",
-  description: "Business research and grounded answers.",
+  title: "Livnext | Research workspace",
+  description: "Research a business, review its sources, and ask an assistant grounded in the published evidence.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
