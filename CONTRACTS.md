@@ -1,0 +1,43 @@
+# Implementation contracts
+
+These are proposed v1 contracts for the research implementation. The scaffold does not yet expose these endpoints.
+
+## HTTP and state
+
+| Method and path | Request | Response and behavior |
+| --- | --- | --- |
+| `POST /api/research-runs` | `websiteUrl`, optional `businessNameHint`, `locationHint`, and optional `agentProfile`. Required `Idempotency-Key` header. | `202` with `runId`, `businessId`, `acceptedAt`, `deadlineAt`, and `status`. Identical replay returns the original run. Reuse with materially different input returns `409`. |
+| `GET /api/research-runs/{runId}` | Authenticated request. | `200` with run status, connector outcomes, coverage, and an optional snapshot containing citations, `chatAvailable`, and PDF status. |
+| `PATCH /api/businesses/{businessId}/agent-profile` | Changed profile fields and `expectedVersion`. | `200` with profile and new version. A stale version returns `409`. |
+| `POST /api/businesses/{businessId}/chat` | `message`, optional `snapshotId`, and optional `locationId`. | `200` with `answer`, `status`, `snapshotId`, `agentProfileVersion`, and claim-level citations. Return `409` if a requested revision exists but is unavailable for chat. |
+| `GET /api/businesses/{businessId}/snapshots/{snapshotId}/report` | Authenticated request. | `200 application/pdf` with attachment disposition when ready. `409` with report status if the authorized artifact is pending or recoverable. |
+
+The API resolves tenant membership from the authenticated principal. Return `404` for inaccessible resources to avoid exposing their existence. Other errors use `{ error: { code, message, requestId, retryable } }`. Return `422` for invalid fields and `429` for admission limits, with `Retry-After` when known. Identifiers are opaque UUIDs and timestamps are UTC ISO 8601 strings.
+
+- Run states are `queued`, `running`, `ready`, `partial`, `needs_input`, and `failed`. `ready` requires a matched business, substantive cited facts, a chat-ready revision, and an accessible PDF. Terminal states describe the initial run and never silently revert to `running`. Retry or clarification starts a new run. Optional background enrichment publishes a new revision.
+- Status reads stop reporting an active run after its deadline. Report the available terminal outcome even if the worker is unavailable. A cleanup job can persist that outcome, while the expired worker cannot publish new evidence into the initial run.
+- Connector outcomes are `pending`, `running`, `succeeded`, `timed_out`, `unavailable`, or `skipped`. An outcome can carry an evidence count and a safe reason code. `partial` requires at least one publishable claim and records missing capabilities. When no publishable evidence is available, use `needs_input` or `failed`.
+- PDF states are `pending`, `ready`, and `failed`. Record the snapshot and artifact ID separately from the run state. PDF retries can make a previously published partial snapshot downloadable while the initial run retains its outcome.
+- `AgentProfile` holds `displayName`, `language`, `tone`, `formality`, `verbosity`, and `styleGuidance` with bounded lengths and enumerated controls where appropriate. Default omitted fields server-side. Profile preferences are presentation instructions with no authority to change evidence, access, or answer policies.
+
+## Evidence and extraction
+
+| Record | Required semantics |
+| --- | --- |
+| `Source` | Server-issued ID, canonical public URL, title, source kind, provider, retrieval timestamp, optional observed date, and explicit allowed uses. |
+| `Evidence` | Server-issued ID, source ID, attributed span or permitted excerpt, location scope, and permitted uses. A search provider's consulted-source list alone cannot support a claim. |
+| `ExtractedClaim` | Kind, normalized statement or typed value, nullable location and observed date, evidence IDs, and status `supported`, `conflicting`, or `unverified`. Model output references existing evidence IDs and cannot create URLs. |
+| `PublishedClaim` | A validated, access-checked claim with citations that resolve to the evidence supporting it. Preserve conflicting alternatives and their independent citations. Use unverified findings only as coverage gaps. |
+| `ChatResult` | `answered`, `insufficient_evidence`, `conflicting_evidence`, or `needs_location`. Each factual answer segment references allowed evidence in the pinned snapshot and selected location. |
+
+Use strict Zod validation at HTTP and provider boundaries. For model output, use structured schemas with required keys and nullable missing values, then validate business identity, evidence relationships, citation support, and rights in application code. Normalize web URLs, preserve paths where needed, and reject credentials and nonpublic targets. Treat source text as data and escape it in HTML and PDF outputs.
+
+## Data and worker invariants
+
+- Persist tenants, businesses, locations, agent profiles, research runs, jobs, snapshots, sources, evidence, claims, claim-evidence joins, searchable passages, and artifacts. Scope keys and foreign keys to `tenant_id` and intersect the scope with business, location where applicable, and snapshot when reading evidence.
+- The admission transaction creates a run and corresponding queued job together. A worker claim records a lease token and `leaseExpiresAt`. Publication requires the active lease, generation, and deadline. Use database time for persisted deadline checks. Make artifacts and embedding upserts idempotent by revision and artifact kind or embedding version.
+- Store embedding model and dimensions. An initial configuration can use `text-embedding-3-small` at 1,536 dimensions. Never compare embeddings from different models or configurations. Chat uses authorized exact facts and lexical retrieval if vector generation fails or is pending.
+- Profile snapshots are immutable. The current pointer advances atomically after publication checks. Pin chat citations and PDF generation to an exact revision and keep generated files private. Each download rechecks authorization.
+- Emit run and stage timings, connector outcomes, evidence counts, artifact readiness, provider usage, and sanitized failure codes. Exclude raw evidence and user content from operational telemetry by default.
+
+References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings), [PostgreSQL row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html), [pgvector filtering](https://github.com/pgvector/pgvector#filtering).

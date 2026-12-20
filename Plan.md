@@ -1,0 +1,34 @@
+# Implementation plan
+
+## Foundation
+
+- [x] Add a Next.js App Router and TypeScript scaffold with Zod, `pdf-lib`, lint, type-check, and build commands.
+- [x] Record the independent architecture review in this plan and the implementation contracts.
+- [ ] Add authenticated tenant context, SQL migrations, a private artifact store, and a Node worker in the Neon database region. Decide on deployment, identity provider, and object storage before integration.
+
+## First usable research revision
+
+1. **0–3 s · Accept and dispatch.** Validate the URL and optional identity hints. Insert the research run and job in one PostgreSQL transaction. Return `202` with `runId` and `deadlineAt`. Poll status immediately and roughly once per second while active. End the waiting state at the browser's 60-second deadline even if polling fails.
+2. **3–31 s · Search in parallel.** Start two Responses API calls with hosted `web_search`. Scope one to the official domain with `allowed_domains` and the other to external sources with `blocked_domains`. Preserve the submitted path for shared hosting and require corroborating identity signals before merging external results. Start extraction when enough credible evidence arrives after a short grace period for the other branch. Cap search calls, output size, and retries. Benchmark a low-reasoning search-capable model such as GPT-5.4 mini against a stronger candidate and pin the evaluated model. Start with hosted search. Evaluate an isolated direct-fetch connector later if official-site coverage warrants it.
+3. **31–44 s · Extract and validate.** Build an evidence ledger from cited text spans and use the complete consulted-source list only for diagnostics. Send a compact, bounded ledger to a tool-free `responses.parse` call using `zodTextFormat`. Handle refusals, incomplete responses, and unknown evidence IDs. Validate identity, citation support, and permissions before accepting claims. Reuse already validated facts when a branch times out.
+4. **44–52 s · Prepare publication.** Persist the staged revision and lexical search material. Render the PDF from the same revision on a parallel branch. Start batched embeddings as background work. A failed PDF can be retried against its original revision.
+5. **52–56 s · Publish.** Check that the revision can serve chat and that the PDF is downloadable before declaring the initial run ready. Commit a consistent status and revision pointer. Publish a safe partial result if evidence or artifacts are missing. Keep 4 seconds for delivery and browser rendering.
+
+These are elapsed-time budgets from admission planning, with browser measurements beginning at submission. Use a server deadline and absolute cutoffs in the worker. Use explicit abort signals and disable automatic SDK retries on the deadline path. Meter queue delay, provider latency, PDF generation, and client delivery separately.
+
+## Persistence, retrieval, and media
+
+- Use a PostgreSQL jobs table and a warm worker. Claim jobs with `FOR UPDATE SKIP LOCKED`, release the claim transaction before calling providers, and fence subsequent writes with a lease token and run generation. Keep initial publication and later enrichment distinct. Retry bounded, recoverable work idempotently.
+- Use composite tenant foreign keys and row-level security with a non-owner, non-`BYPASSRLS` application role. Set tenant context transaction-locally on pooled connections. Bootstrap scoped exact vector search and PostgreSQL full-text search. Benchmark approximate indexing only as corpus sizes grow.
+- Retrieve typed facts for precise queries, then merge authorized lexical and semantic passages where available. Pin the snapshot for each answer; verify the final cited claims before delivery. Keep editable personality in a separate revision from the facts.
+- Render a compact PDF using `pdf-lib`, with deterministic layout, wrapping, pagination, licensed embedded fonts, and clickable source links. Store by revision in private storage. Validate multilingual glyph coverage and presentation before launch.
+- Queue optional video independently using an approved script and licensed media. Generate claims from the selected research revision and track generation, retry, and download state independently.
+
+## Verification and rollout
+
+1. Prove the official and external search paths with live provider credentials and synthetic or authorized fixtures. Test same-name companies, shared sites, chain branches, sparse results, conflicting claims, and missing citations.
+2. Test admission idempotency, lease expiry, duplicate workers, late commits, configuration edits, refresh isolation, PDF failures, and cross-tenant access across queries and artifacts.
+3. Measure cold and warm runs, including queue delay under concurrency and clock-to-screen timing. Report p50, p95, all-run deadline success, evidence-eligible deadline success, citation accuracy, and cost per useful run. Tune the budget before committing to any measured customer SLO.
+4. Release website research, PDF, and grounded chat first. Enable source-specific review connectors once their terms and retrieval permissions are verified. Enable video independently.
+
+References: [Responses web search](https://developers.openai.com/api/docs/guides/tools-web-search), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs), [OpenAI Node timeouts and retries](https://github.com/openai/openai-node#retries), [Neon pooling](https://neon.com/docs/connect/connection-pooling), [Neon pgvector](https://neon.com/docs/extensions/pgvector), [PostgreSQL job claiming](https://www.postgresql.org/docs/current/sql-select.html), [pdf-lib](https://pdf-lib.js.org/).

@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light;
+  --background: #f5f7f6;
+  --foreground: #14231f;
+  --muted: #47605a;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 1rem / 1.65 system-ui, sans-serif;
+}
+
+main {
+  max-width: 42rem;
+  margin-inline: auto;
+  padding: clamp(3rem, 12vh, 8rem) 1.5rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 6vw, 3.5rem);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+p {
+  color: var(--muted);
+}
