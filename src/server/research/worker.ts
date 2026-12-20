@@ -79,7 +79,7 @@ async function runJob(job: ClaimedJob) {
     if (!official.evidence.length) {
       switch (official.outcome.reasonCode) {
         case "usage_restricted":
-          return await fail("failed", "Website research requires source reuse approval. Ask the administrator to approve this host.");
+          return await fail("failed", "Use the business's public website. Social media, review and group pages are unsupported.");
         case "provider_unconfigured":
           return await fail("failed", "Research is not configured. Ask the administrator to connect the search provider.");
         case "provider_auth_failed":

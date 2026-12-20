@@ -111,7 +111,7 @@ test("Responses payloads use filtered web tools then strict tool-free classifica
   const priorKey = process.env.OPENAI_API_KEY;
   const priorDomains = process.env.RESEARCH_ALLOWED_DOMAINS;
   process.env.OPENAI_API_KEY = "fixture";
-  process.env.RESEARCH_ALLOWED_DOMAINS = "acme.com,journal.org";
+  process.env.RESEARCH_ALLOWED_DOMAINS = "journal.org";
   t.after(() => {
     if (priorKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = priorKey;
@@ -152,7 +152,7 @@ test("Responses payloads use filtered web tools then strict tool-free classifica
 
 test("Gemini accepts cited facts only from supplied pages with successful URL Context retrieval", async (t) => {
   for (const [key, value] of Object.entries({
-    GEMINI_API_KEY: "fixture", RESEARCH_ALLOWED_DOMAINS: "acme.com,journal.org",
+    GEMINI_API_KEY: "fixture", RESEARCH_ALLOWED_DOMAINS: "journal.org",
     RESEARCH_EXTERNAL_URLS: "https://journal.org/acme,https://not-approved.org/acme",
   })) {
     const previous = process.env[key];
@@ -209,6 +209,10 @@ test("Gemini accepts cited facts only from supplied pages with successful URL Co
   assert.equal(official.evidence[0].source.provider, "gemini");
   const { revision } = await extract(input, [...official.evidence, ...external.evidence], signal);
   assert.equal(revision?.status, "ready");
+  process.env.RESEARCH_ALLOWED_DOMAINS = "";
+  await assert.rejects(search("external", input, signal), { code: "usage_restricted" });
+  await assert.rejects(search("official", { websiteUrl: "https://www.reddit.com/r/example" }, signal),
+    { code: "usage_restricted" });
 });
 
 test("Gemini researches approved ranked pages and keeps facts from the same independently matched source", async (t) => {

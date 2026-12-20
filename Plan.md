@@ -13,7 +13,7 @@
 The first vertical slice uses PostgreSQL for durable work and private PDF storage. The API supports self-service accounts and existing workspace access tokens and resolves tenant membership server-side. The worker runs independently of the web process. The dashboard supports research admission, resuming and browsing recent runs, profile editing, cited chat, and PDF downloads.
 
 1. Set up a dedicated Railway PostgreSQL database using [the database setup guide](db/README.md).
-2. Set the runtime values from [.env.example](.env.example). Approve each source host for processing, display, retention, indexing, and export before adding it to the allowlist. Provide separate application and worker credentials.
+2. Set the runtime values from [.env.example](.env.example). Approve independent source hosts for processing, display, retention, indexing, and export before adding them to the optional allowlist. Provide separate application and worker credentials.
 3. Install with `npm ci`. Run the web process with `npm run dev`. In a separate terminal, use `npm run worker:dev` locally or deploy the compiled worker with `npm run worker` and the worker environment variables set.
 4. Create a workspace account on the dashboard. Prove the 60-second outcome with real provider credentials, approved source fixtures, and browser timing under the agreed test load.
 

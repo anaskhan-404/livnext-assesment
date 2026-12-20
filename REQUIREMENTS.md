@@ -12,7 +12,7 @@
 ## Evidence and storage
 
 - Research the submitted website and credible external sources concurrently. Prioritize relevant official pages for business self-reported information, authoritative directories for corroboration, and licensed reviews for customer experiences.
-- Gemini URL Context researches up to three official pages and three independent pages per run. Use ranked discovery on approved hosts or preselected pages. An official-only revision can provide cited chat and a PDF while reporting missing independent corroboration.
+- Users can submit a public first-party business website without prior domain registration. Research on that site retains only cited business facts and paraphrases. Gemini URL Context researches up to three official pages and three independent pages per run. Independent discovery uses approved hosts or preselected pages on those hosts. An official-only revision can provide cited chat and a PDF while reporting missing independent corroboration.
 - Match external evidence to the business and, when applicable, the branch. Preserve source dates, citations, limitations, and unresolved conflicts. Label customer experiences as such.
 - Enforce display, processing, retention, export, and indexing permissions per source. Review connectors require an approved access and reuse path. Google Places review data requires a separate policy and licensing decision before persistence or export. Automatic Facebook Group ingestion is outside the initial release.
 - Reddit discussions require an approved access and reuse agreement before being processed, indexed, persisted or exported.

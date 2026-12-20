@@ -22,7 +22,7 @@ Open [the local workspace](http://localhost:3000). The sign-in screen is availab
 
 Apply the migrations and configure the application login using the [Railway database setup guide](db/README.md). Set `DATABASE_URL` in `.env` to enable sign-up and sign-in. The worker and provider credentials are needed when you test research.
 
-For research, configure `DATABASE_WORKER_URL`, `GEMINI_API_KEY`, and `RESEARCH_ALLOWED_DOMAINS` using `.env.example`. Add the business's approved host to the list. Gemini reads the submitted page through [URL Context](https://ai.google.dev/gemini-api/docs/url-context). Submit the specific page that contains the facts you want researched. For external corroboration, add approved publication or directory hosts to the allowlist and put their exact page URLs in `RESEARCH_EXTERNAL_URLS`. Gemini takes precedence if both provider keys are set. The OpenAI connector uses `OPENAI_API_KEY` when the Gemini key is absent.
+For research, configure `DATABASE_WORKER_URL` and `GEMINI_API_KEY` using `.env.example`. Users can submit a public business website directly. Gemini reads the submitted page through [URL Context](https://ai.google.dev/gemini-api/docs/url-context). For independent corroboration, add approved publication or directory hosts to `RESEARCH_ALLOWED_DOMAINS` and configure their page URLs or optional search discovery. Gemini takes precedence if both provider keys are set. The OpenAI connector uses `OPENAI_API_KEY` when the Gemini key is absent.
 
 Restart the web process after configuring it. In a separate terminal, start the worker from the project directory.
 

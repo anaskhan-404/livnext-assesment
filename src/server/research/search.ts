@@ -39,6 +39,10 @@ function eligible(host: string) {
   return !excludedHosts.some((domain) => under(host, domain));
 }
 
+function excludedPath(url: URL) {
+  return /\/(?:reviews?|ratings?|groups?)(?:\/|$)/i.test(url.pathname);
+}
+
 function matchesTarget(target: URL, cited: URL) {
   if (hostOf(target) !== hostOf(cited)) return false;
   const root = target.pathname.replace(/\/+$/, "");
@@ -97,7 +101,7 @@ export function collectEvidence(
       const url = cleanUrl(annotation.url);
       if (!url || !hosts.has(hostOf(url)) || !eligible(hostOf(url))) continue;
       if (branch === "official" ? !matchesTarget(target, url) : under(hostOf(url), hostOf(target))) continue;
-      if (/\/(?:reviews?|ratings?|groups?)(?:\/|$)/i.test(url.pathname)) continue;
+      if (excludedPath(url)) continue;
       const line = citedLine(text, annotation.start_index, annotation.end_index, url);
       if (!line || evidence.some((e) => e.text === line && e.source.url === url.href)) continue;
       const source = sources.get(url.href) ?? {
@@ -152,7 +156,7 @@ async function geminiPages(
     for (const candidate of candidates) {
       if (pages.size >= 3) break;
       const url = cleanUrl(candidate.trim());
-      if (!url || !allowed.includes(hostOf(url)) || /\/(?:reviews?|ratings?|groups?)(?:\/|$)/i.test(url.pathname) ||
+      if (!url || !allowed.includes(hostOf(url)) || excludedPath(url) ||
           (official && fromSearch && !matchesTarget(target, url))) continue;
       const key = pageKey(url.href);
       if (key && !pages.has(key)) pages.set(key, url.href);
@@ -229,11 +233,13 @@ export async function search(branch: Branch, input: ResearchRequest, signal: Abo
   const target = cleanUrl(input.websiteUrl);
   if (!target) throw new ResearchError("invalid_response");
   const host = hostOf(target);
-  const hosts = approvedHosts();
-  if (!hosts.has(host) || !eligible(host)) throw new ResearchError("usage_restricted");
+  if (!eligible(host) || excludedPath(target)) throw new ResearchError("usage_restricted");
+  // A submission scopes official evidence to its own host for this run.
+  // It never changes which independent sources can be used.
   const allowed = branch === "official" ? [host] :
-    Array.from(hosts).filter((h) => eligible(h) && !under(h, host));
+    Array.from(approvedHosts()).filter((h) => eligible(h) && !under(h, host) && !under(host, h));
   if (!allowed.length) throw new ResearchError("usage_restricted");
+  const hosts = new Set(allowed);
   const provider = researchProvider();
   if (!provider) throw new ResearchError("provider_unconfigured");
   const evidenceInstructions = [
