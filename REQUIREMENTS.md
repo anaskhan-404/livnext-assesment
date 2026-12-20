@@ -5,7 +5,7 @@
 1. Create a private workspace with an email and password or sign in to an existing workspace. Enter a public business website URL. Optionally supply a business name or location hint and configure the agent while research runs.
 2. See progress for official-site research, external research, and publication. Reopening the page resumes the same run.
 3. Review a dated business profile with clickable citations, source coverage, unresolved conflicts, and missing information. Confirm the intended business or location when evidence is ambiguous.
-4. Download a private PDF generated from the published research revision. Ask questions of the personalized agent and receive answers supported by the same business knowledge base.
+4. Download a private PDF or Markdown knowledge document from the published research revision. Ask questions of the personalized agent and receive answers supported by the same business knowledge base.
 5. Update the agent name, language, tone, formality, verbosity, and approved style guidance independently of research. Preview the communication style before saving.
 6. Refresh research or supply authorized business material when source coverage is limited. Optional video is a separate background deliverable with its own status.
 
@@ -14,6 +14,7 @@
 - Research the submitted website and credible external sources concurrently. Prioritize relevant official pages for business self-reported information, authoritative directories for corroboration, and licensed reviews for customer experiences.
 - Users can submit a public first-party business website without prior domain registration. Research on that site retains only cited business facts and paraphrases. Gemini URL Context researches up to three official pages and three independent pages per run. Independent discovery uses approved hosts or preselected pages on those hosts. An official-only revision can provide cited chat and a PDF while reporting missing independent corroboration.
 - Match external evidence to the business and, when applicable, the branch. Preserve source dates, citations, limitations, and unresolved conflicts. Label customer experiences as such.
+- Look up CC0 structured Wikidata facts as an independent source for organization-wide research. Require a matching official website and skip ambiguous records.
 - Enforce display, processing, retention, export, and indexing permissions per source. Review connectors require an approved access and reuse path. Google Places review data requires a separate policy and licensing decision before persistence or export. Automatic Facebook Group ingestion is outside the initial release.
 - Reddit discussions require an approved access and reuse agreement before being processed, indexed, persisted or exported.
 - Persist allowed evidence, claims, and retrieval passages in Railway PostgreSQL with pgvector. Scope every operation to the signed-in tenant, business, location when selected, and published revision.

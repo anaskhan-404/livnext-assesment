@@ -189,6 +189,7 @@ export function SnapshotPanel({ snapshot, run, library = false }: { snapshot?: S
 export function ReportLink({ businessId, snapshot, onCheck }: { businessId: string; snapshot: Snapshot; onCheck: () => Promise<Snapshot["pdfStatus"] | undefined> }) {
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState("");
+  const base = `/api/businesses/${encodeURIComponent(businessId)}/snapshots/${encodeURIComponent(snapshot.snapshotId)}`;
 
   async function check() {
     setChecking(true);
@@ -203,10 +204,16 @@ export function ReportLink({ businessId, snapshot, onCheck }: { businessId: stri
     }
   }
 
-  if (snapshot.pdfStatus !== "ready") {
-    return <div className="report-actions"><span className="tag status-partial"><Icon name="report" size={16} />{snapshot.pdfStatus === "pending" ? "PDF preparing" : "PDF unavailable"}</span><button className="text-button" type="button" onClick={() => void check()} disabled={checking}><Icon name="refresh" size={16} /> {checking ? "Checking PDF…" : "Check PDF status"}</button>{note && <span className="small-note" role="status">{note}</span>}</div>;
-  }
-  return <a className="button secondary" href={`/api/businesses/${encodeURIComponent(businessId)}/snapshots/${encodeURIComponent(snapshot.snapshotId)}/report`}><Icon name="download" size={17} /> Download knowledge PDF</a>;
+  return <div className="report-actions">
+    {snapshot.pdfStatus === "ready"
+      ? <a className="button secondary" href={`${base}/report`}><Icon name="download" size={17} /> Download knowledge PDF</a>
+      : <>
+        <span className="tag status-partial"><Icon name="report" size={16} />{snapshot.pdfStatus === "pending" ? "PDF preparing" : "PDF unavailable"}</span>
+        <button className="text-button" type="button" onClick={() => void check()} disabled={checking}><Icon name="refresh" size={16} /> {checking ? "Checking PDF…" : "Check PDF status"}</button>
+        {note && <span className="small-note" role="status">{note}</span>}
+      </>}
+    {snapshot.chatAvailable && <a className="button secondary" href={`${base}/knowledge`}><Icon name="download" size={17} /> Download knowledge Markdown</a>}
+  </div>;
 }
 
 export function ChatPanel({ snapshot, businessId, profile }: { snapshot?: Snapshot; businessId?: string; profile: AgentProfile }) {

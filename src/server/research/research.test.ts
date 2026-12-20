@@ -6,6 +6,7 @@ import type { ChatContext } from "../db/repository";
 import { composeAnswer } from "./answer";
 import { extract, validateExtraction } from "./extract";
 import { collectEvidence, search } from "./search";
+import { wikidataEvidence } from "./wikidata";
 
 const target = new URL("https://acme.com/east");
 const hosts = new Set(["acme.com", "journal.org"]);
@@ -39,6 +40,32 @@ function classification(ids: string[]) {
     })),
   };
 }
+
+test("Wikidata uses referenced records from the exact business website", async (t) => {
+  const fact = (value: unknown) => ({ rank: "normal", mainsnak: { datavalue: { value } } });
+  const record = (website: string) => ({
+    labels: { en: { value: "Acme" } }, lastrevid: 123,
+    claims: {
+      P856: [fact(website)],
+      P571: [fact({ time: "+1990-00-00T00:00:00Z", precision: 9 })],
+    },
+  });
+  t.mock.method(globalThis, "fetch", async (url: URL, options: RequestInit) => {
+    assert.equal(url.hostname, "www.wikidata.org");
+    assert.match(new Headers(options.headers).get("User-Agent") ?? "", /^LivnextResearch/);
+    return Response.json(url.searchParams.get("action") === "wbsearchentities"
+      ? { search: [{ id: "Q1" }, { id: "Q2" }] }
+      : { entities: { Q1: record("https://unrelated.com/"), Q2: record("https://www.acme.com/") } });
+  });
+  const signal = AbortSignal.timeout(2000);
+  const records = await wikidataEvidence({ websiteUrl: target.href, businessNameHint: "Acme" }, signal);
+  assert.deepEqual(records.map((row) => row.text), [
+    "Acme lists acme.com as its official website.", "Acme was founded in 1990.",
+  ]);
+  assert.ok(records.every((row) => row.source.url === "https://www.wikidata.org/w/index.php?oldid=123"));
+  assert.deepEqual(await wikidataEvidence(input, signal), []);
+  assert.deepEqual(await wikidataEvidence({ websiteUrl: "https://other.com/" }, signal), []);
+});
 
 test("only inline citations on the right official path and approved host support evidence", () => {
   const valid = message(line, target.href);

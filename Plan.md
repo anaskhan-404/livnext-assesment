@@ -19,6 +19,8 @@ The first vertical slice uses PostgreSQL for durable work and private PDF storag
 
 The current implementation uses Gemini Interactions or OpenAI Responses with JSON Schema and local Zod validation, and PostgreSQL lexical retrieval for cited chat. Embedding ingestion and vector retrieval, conversation history, same-revision PDF retries, authorized document upload, optional video, and a measured launch SLO remain follow-up work.
 
+The private Markdown knowledge document is generated from the immutable revision behind chat retrieval. Refresh publishes another revision and keeps the old document addressable. Independent search checks CC0 Wikidata records in parallel with approved directories and publications.
+
 ## First usable research revision
 
 1. **0–3 s · Accept and dispatch.** Validate the URL and optional identity hints. Insert the research run and job in one PostgreSQL transaction. Return `202` with `runId` and `deadlineAt`. Poll status immediately and roughly once per second while active. End the waiting state at the browser's 60-second deadline even if polling fails.

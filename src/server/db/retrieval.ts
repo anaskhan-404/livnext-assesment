@@ -47,7 +47,7 @@ function searchText(message: string) {
   return [...new Set(words.filter((word) => !functions.has(word)))].slice(0, 24).join(" OR ");
 }
 
-async function listClaims(client: PoolClient, scope: string[], forChat = false) {
+async function listClaims(client: PoolClient, scope: string[], use: "display" | "chat" | "export" = "display") {
   const result = await client.query<SourceRow & { id: string; kind: string; statement: string; status: string }>(
     `SELECT c.id, c.kind, c.statement, c.status, ${sourceFields}
      FROM livnext.claims AS c
@@ -58,9 +58,17 @@ async function listClaims(client: PoolClient, scope: string[], forChat = false) 
      JOIN livnext.sources AS s
        ON (s.tenant_id, s.business_id, s.snapshot_id, s.id) = (e.tenant_id, e.business_id, e.snapshot_id, e.source_id)
      WHERE c.tenant_id = $1 AND c.business_id = $2 AND c.snapshot_id = $3
-       AND e.display_allowed AND e.retain_allowed AND (NOT $4::boolean OR e.process_allowed)
+       AND e.display_allowed AND e.retain_allowed AND ($4::text <> 'chat' OR e.process_allowed)
+       AND ($4::text <> 'export' OR NOT EXISTS (
+         SELECT 1 FROM livnext.claim_evidence AS linked
+         JOIN livnext.evidence AS item ON (item.tenant_id, item.business_id, item.snapshot_id, item.id) =
+           (linked.tenant_id, linked.business_id, linked.snapshot_id, linked.evidence_id)
+         WHERE (linked.tenant_id, linked.business_id, linked.snapshot_id, linked.claim_id) =
+           (c.tenant_id, c.business_id, c.snapshot_id, c.id)
+         AND NOT (item.display_allowed AND item.retain_allowed AND item.process_allowed AND item.export_allowed AND item.index_allowed)
+       ))
      ORDER BY c.ordinal, s.id`,
-    [...scope, forChat],
+    [...scope, use],
   );
   type ClaimWithSources = { id: string; kind: string; statement: string; status: string; citations: Citation[] };
   const claims = new Map<string, ClaimWithSources>();
@@ -139,7 +147,7 @@ export async function retrieveChatContext(
     const profile = await readAgentProfile(client, tenantId, businessId);
     if (!profile) return { chatAvailable: false };
     const query = searchText(message);
-    const claims = await listClaims(client, scope, true);
+    const claims = await listClaims(client, scope, "chat");
     const passages = await listPassages(client, scope, query);
     return {
       chatAvailable: true,
@@ -152,6 +160,42 @@ export async function retrieveChatContext(
       claims,
       passages,
     };
+  }, "app", true);
+}
+
+function markdownText(value: string) {
+  return value.replace(/\s+/g, " ").trim().replace(/[\\`*_{}\[\]()#+.!|<>]/g, "\\$&");
+}
+
+export async function getKnowledgeDocument(tenantId: string, businessId: string, snapshotId: string) {
+  return tenantTransaction(tenantId, async (client) => {
+    const scope = [tenantId, businessId, snapshotId];
+    const result = await client.query<Pick<SnapshotRow, "published_at">>(
+      "SELECT published_at FROM livnext.snapshots WHERE tenant_id = $1 AND business_id = $2 AND id = $3", scope,
+    );
+    const snapshot = result.rows[0];
+    if (!snapshot) return null;
+    const claims = await listClaims(client, scope, "export");
+    if (!claims.length) return null;
+    const citations = new Map<string, { citation: Citation; number: number }>();
+    const lines = ["# Business knowledge", "", `Revision ${snapshotId}`,
+      `Published ${snapshot.published_at.toISOString()}`, "", "## Cited findings", ""];
+    for (const claim of claims) {
+      const numbers = claim.citations.map((citation) => {
+        const entry = citations.get(citation.sourceId) ?? { citation, number: citations.size + 1 };
+        citations.set(citation.sourceId, entry);
+        return `[${entry.number}]`;
+      });
+      const conflict = claim.status === "conflicting" ? " (unresolved conflict)" : "";
+      lines.push(`- **${markdownText(claim.kind)}${conflict}** — ${markdownText(claim.statement)} ${numbers.join(" ")}`);
+    }
+    lines.push("", "## Sources", "");
+    for (const { citation, number } of citations.values()) {
+      const url = citation.url.replaceAll("<", "%3C").replaceAll(">", "%3E");
+      const observed = citation.observedAt ? `, observed ${citation.observedAt.slice(0, 10)}` : "";
+      lines.push(`${number}. [${markdownText(citation.title)}](<${url}>) (${citation.kind}, retrieved ${citation.retrievedAt.slice(0, 10)}${observed})`);
+    }
+    return lines.join("\n") + "\n";
   }, "app", true);
 }
 

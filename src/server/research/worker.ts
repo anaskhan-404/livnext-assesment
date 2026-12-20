@@ -7,7 +7,7 @@ import {
 } from "../db/repository";
 import { extract } from "./extract";
 import { ResearchError } from "./responses";
-import { search, type Branch } from "./search";
+import { search, searchIndependent, type Branch } from "./search";
 
 const jobSchema = claimedJobSchema.extend(researchRequestSchema.omit({ agentProfile: true }).shape);
 
@@ -57,7 +57,7 @@ async function runJob(job: ClaimedJob) {
     let outcome: ConnectorOutcome;
     let evidence: PublishEvidence[] = [];
     try {
-      const result = await search(name, job, searchSignal);
+      const result = await (name === "official" ? search(name, job, searchSignal) : searchIndependent(job, searchSignal));
       searchSignal.throwIfAborted();
       evidence = result.evidence;
       outcome = { status: "succeeded", evidenceCount: evidence.length };
@@ -107,7 +107,7 @@ async function runJob(job: ClaimedJob) {
     if (!result.revision) return await fail("needs_input", "We could not match the business with confidence. Confirm its name, website and location.");
     if (Date.now() >= accepted + 52_000) return await fail("failed", "There was not enough time to prepare the report. Please retry.");
     if (external.outcome.reasonCode === "usage_restricted") {
-      result.revision.coverage.limitations.push("No approved external sources were configured for this research provider.");
+      result.revision.coverage.limitations.push("No matching independent directory entry or configured publication was found.");
     }
     const publishStarted = Date.now();
     const published = await publishJob(job, result.revision);

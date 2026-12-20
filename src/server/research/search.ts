@@ -6,6 +6,7 @@ import { researchProvider } from "./config";
 import { discoverPages } from "./discovery";
 import { requestGemini } from "./gemini";
 import { requestResponse, ResearchError, type ResponseText } from "./responses";
+import { wikidataEvidence } from "./wikidata";
 
 export type Branch = "official" | "external";
 
@@ -284,4 +285,26 @@ export async function search(branch: Branch, input: ResearchRequest, signal: Abo
   const evidence = collectEvidence(target, branch, result.messages, hosts);
   if (!evidence.length) throw new ResearchError("no_citations");
   return { evidence, usage: result.usage, consulted: result.consulted };
+}
+
+export async function searchIndependent(input: ResearchRequest, signal: AbortSignal) {
+  const target = cleanUrl(input.websiteUrl);
+  if (!target || !eligible(hostOf(target)) || excludedPath(target)) throw new ResearchError("usage_restricted");
+  const [web, registry] = await Promise.allSettled([
+    search("external", input, signal),
+    wikidataEvidence(input, signal),
+  ]);
+  signal.throwIfAborted();
+  const listed = registry.status === "fulfilled" ? registry.value : [];
+  if (!listed.length) {
+    if (web.status === "fulfilled") return web.value;
+    if (registry.status === "rejected" && web.reason instanceof ResearchError && web.reason.code === "usage_restricted") {
+      throw new ResearchError("provider_unavailable");
+    }
+    throw web.reason;
+  }
+  if (web.status === "rejected") return { evidence: listed, consulted: 1, usage: undefined };
+  if (new Set(web.value.evidence.map((entry) => entry.source.sourceId)).size >= 3) return web.value;
+  return { ...web.value, evidence: [...web.value.evidence.slice(0, 12 - listed.length), ...listed],
+    consulted: web.value.consulted + 1 };
 }

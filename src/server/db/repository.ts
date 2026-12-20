@@ -16,7 +16,7 @@ import { getPool, tenantTransaction } from "./connection";
 import { getSnapshotForRun } from "./retrieval";
 import { readAgentProfile } from "./profile";
 
-export { getReport, retrieveChatContext } from "./retrieval";
+export { getKnowledgeDocument, getReport, retrieveChatContext } from "./retrieval";
 export { claimJob, finishJob, listQueuedTenants, renewLease, updateConnector } from "./worker";
 export { publishJob } from "./publication";
 export type { ChatContext, ClaimedJob, PublishClaim, PublishEvidence, PublishRevision } from "./types";
