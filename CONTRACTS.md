@@ -1,18 +1,24 @@
 # Implementation contracts
 
-These are proposed v1 contracts for the research implementation. The scaffold does not yet expose these endpoints.
+These are the v1 contracts for the initial research implementation.
 
 ## HTTP and state
 
 | Method and path | Request | Response and behavior |
 | --- | --- | --- |
+| `GET /api/session` | Existing workspace cookie, if present. | `200` with `authenticated`. |
+| `POST /api/session` | `accessToken` issued for a workspace membership. | `200` with `authenticated: true` and an HTTP-only session cookie. Invalid or expired tokens return `401`. |
+| `DELETE /api/session` | Same-origin request. | `200` with `authenticated: false` and an expired session cookie. |
+| `GET /api/research-runs` | Authenticated request. | `200` with `runs`, the workspace’s recent admissions in reverse chronological order. |
 | `POST /api/research-runs` | `websiteUrl`, optional `businessNameHint`, `locationHint`, and optional `agentProfile`. Required `Idempotency-Key` header. | `202` with `runId`, `businessId`, `acceptedAt`, `deadlineAt`, and `status`. Identical replay returns the original run. Reuse with materially different input returns `409`. |
 | `GET /api/research-runs/{runId}` | Authenticated request. | `200` with run status, connector outcomes, coverage, and an optional snapshot containing citations, `chatAvailable`, and PDF status. |
 | `PATCH /api/businesses/{businessId}/agent-profile` | Changed profile fields and `expectedVersion`. | `200` with profile and new version. A stale version returns `409`. |
 | `POST /api/businesses/{businessId}/chat` | `message`, optional `snapshotId`, and optional `locationId`. | `200` with `answer`, `status`, `snapshotId`, `agentProfileVersion`, and claim-level citations. Return `409` if a requested revision exists but is unavailable for chat. |
 | `GET /api/businesses/{businessId}/snapshots/{snapshotId}/report` | Authenticated request. | `200 application/pdf` with attachment disposition when ready. `409` with report status if the authorized artifact is pending or recoverable. |
 
-The API resolves tenant membership from the authenticated principal. Return `404` for inaccessible resources to avoid exposing their existence. Other errors use `{ error: { code, message, requestId, retryable } }`. Return `422` for invalid fields and `429` for admission limits, with `Retry-After` when known. Identifiers are opaque UUIDs and timestamps are UTC ISO 8601 strings.
+Admission and status responses include `websiteUrl`, nullable `businessNameHint`, and nullable `locationHint` for reopening and refreshing research. Status adds `agentProfile` as a versioned profile, official and external connector outcomes, coverage gaps, and a published snapshot when available. The snapshot includes its ID, business name, nullable location ID and name, publication timestamp, cited claims, a citation list, chat availability, and PDF status.
+
+The API resolves tenant membership from the authenticated principal. Tokens are provisioned for a workspace membership, stored as SHA-256 digests, and checked for expiry and revocation. The app uses an HTTP-only, SameSite=Lax cookie, with Secure enabled in production. Mutations reject cross-origin browser requests. Missing sessions return `401`. Return `404` for inaccessible resources to avoid exposing their existence. Other errors use `{ error: { code, message, requestId, retryable } }`. Return `422` for invalid fields and `429` for admission limits, with `Retry-After` when known. Identifiers are opaque UUIDs and timestamps are UTC ISO 8601 strings.
 
 - Run states are `queued`, `running`, `ready`, `partial`, `needs_input`, and `failed`. `ready` requires a matched business, substantive cited facts, a chat-ready revision, and an accessible PDF. Terminal states describe the initial run and never silently revert to `running`. Retry or clarification starts a new run. Optional background enrichment publishes a new revision.
 - Status reads stop reporting an active run after its deadline. Report the available terminal outcome even if the worker is unavailable. A cleanup job can persist that outcome, while the expired worker cannot publish new evidence into the initial run.
@@ -30,6 +36,8 @@ The API resolves tenant membership from the authenticated principal. Return `404
 | `PublishedClaim` | A validated, access-checked claim with citations that resolve to the evidence supporting it. Preserve conflicting alternatives and their independent citations. Use unverified findings only as coverage gaps. |
 | `ChatResult` | `answered`, `insufficient_evidence`, `conflicting_evidence`, or `needs_location`. Each factual answer segment references allowed evidence in the pinned snapshot and selected location. |
 
+The initial hosted search limits evidence to operator-approved hosts and verifies returned citations before accepting evidence. Review content requires its own approved connector and permission path.
+
 Use strict Zod validation at HTTP and provider boundaries. For model output, use structured schemas with required keys and nullable missing values, then validate business identity, evidence relationships, citation support, and rights in application code. Normalize web URLs, preserve paths where needed, and reject credentials and nonpublic targets. Treat source text as data and escape it in HTML and PDF outputs.
 
 ## Data and worker invariants
@@ -37,7 +45,7 @@ Use strict Zod validation at HTTP and provider boundaries. For model output, use
 - Persist tenants, businesses, locations, agent profiles, research runs, jobs, snapshots, sources, evidence, claims, claim-evidence joins, searchable passages, and artifacts. Scope keys and foreign keys to `tenant_id` and intersect the scope with business, location where applicable, and snapshot when reading evidence.
 - The admission transaction creates a run and corresponding queued job together. A worker claim records a lease token and `leaseExpiresAt`. Publication requires the active lease, generation, and deadline. Use database time for persisted deadline checks. Make artifacts and embedding upserts idempotent by revision and artifact kind or embedding version.
 - Store embedding model and dimensions. An initial configuration can use `text-embedding-3-small` at 1,536 dimensions. Never compare embeddings from different models or configurations. Chat uses authorized exact facts and lexical retrieval if vector generation fails or is pending.
-- Profile snapshots are immutable. The current pointer advances atomically after publication checks. Pin chat citations and PDF generation to an exact revision and keep generated files private. Each download rechecks authorization.
+- Profile snapshots are immutable. The current pointer advances atomically after publication checks. Pin chat citations and PDF generation to an exact revision. The initial artifact store keeps PDF bytes inside the scoped PostgreSQL record. Each download rechecks authorization.
 - Emit run and stage timings, connector outcomes, evidence counts, artifact readiness, provider usage, and sanitized failure codes. Exclude raw evidence and user content from operational telemetry by default.
 
 References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings), [PostgreSQL row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html), [pgvector filtering](https://github.com/pgvector/pgvector#filtering).
