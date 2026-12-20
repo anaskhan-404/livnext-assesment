@@ -5,28 +5,31 @@
 - [x] Add a Next.js App Router and TypeScript scaffold with Zod, `pdf-lib`, lint, type-check, and build commands.
 - [x] Record the independent architecture review in this plan and the implementation contracts.
 - [x] Implement tenant-scoped workspace sessions, SQL migrations, private PostgreSQL PDF storage, and a standalone Node worker.
-- [ ] Provision an isolated Neon branch, deploy the worker in the database region, and verify the browser-to-publication path with approved sources and provider credentials.
+- [x] Add self-service email and password accounts and document the Railway PostgreSQL setup.
+- [ ] Provision an isolated Railway PostgreSQL database, deploy the worker in the database region, and verify the browser-to-publication path with approved sources and provider credentials.
 
 ## Initial implementation
 
-The first vertical slice uses PostgreSQL for durable work and private PDF storage. The API authenticates operator-provisioned workspace tokens and resolves tenant membership server-side. The worker runs independently of the web process. The dashboard supports research admission, resuming and browsing recent runs, profile editing, cited chat, and PDF downloads.
+The first vertical slice uses PostgreSQL for durable work and private PDF storage. The API supports self-service accounts and existing workspace access tokens and resolves tenant membership server-side. The worker runs independently of the web process. The dashboard supports research admission, resuming and browsing recent runs, profile editing, cited chat, and PDF downloads.
 
-1. Set up a dedicated database or test branch and provision a workspace membership using [the database setup guide](db/README.md).
+1. Set up a dedicated Railway PostgreSQL database using [the database setup guide](db/README.md).
 2. Set the runtime values from [.env.example](.env.example). Approve each source host for processing, display, retention, indexing, and export before adding it to the allowlist. Provide separate application and worker credentials.
-3. Install with `npm ci`. Run the web process with `npm run dev`. In a separate terminal, compile the worker with `npm run worker:build`, then use `node --env-file=.env dist/worker/server/worker-entry.js` locally or `npm run worker` with deployment environment variables already set.
-4. Use the provisioned access token on the dashboard. Prove the 60-second outcome with real provider credentials, approved source fixtures, and browser timing under the agreed test load.
+3. Install with `npm ci`. Run the web process with `npm run dev`. In a separate terminal, use `npm run worker:dev` locally or deploy the compiled worker with `npm run worker` and the worker environment variables set.
+4. Create a workspace account on the dashboard. Prove the 60-second outcome with real provider credentials, approved source fixtures, and browser timing under the agreed test load.
 
-The current implementation uses the Responses REST API with strict JSON Schema and local Zod validation, and PostgreSQL lexical retrieval for cited chat. Gemini, embedding ingestion and vector retrieval, conversation history, same-revision PDF retries, authorized document upload, optional video, and a measured launch SLO remain follow-up work.
+The current implementation uses Gemini Interactions or OpenAI Responses with JSON Schema and local Zod validation, and PostgreSQL lexical retrieval for cited chat. Embedding ingestion and vector retrieval, conversation history, same-revision PDF retries, authorized document upload, optional video, and a measured launch SLO remain follow-up work.
 
 ## First usable research revision
 
 1. **0–3 s · Accept and dispatch.** Validate the URL and optional identity hints. Insert the research run and job in one PostgreSQL transaction. Return `202` with `runId` and `deadlineAt`. Poll status immediately and roughly once per second while active. End the waiting state at the browser's 60-second deadline even if polling fails.
 2. **3–31 s · Search in parallel.** Start two Responses API calls with hosted `web_search`. Scope one to the official domain with `allowed_domains` and the other to external sources with `blocked_domains`. Preserve the submitted path for shared hosting and require corroborating identity signals before merging external results. Start extraction when enough credible evidence arrives after a short grace period for the other branch. Cap search calls, output size, and retries. Benchmark a low-reasoning search-capable model such as GPT-5.4 mini against a stronger candidate and pin the evaluated model. Start with hosted search. Evaluate an isolated direct-fetch connector later if official-site coverage warrants it.
-3. **31–44 s · Extract and validate.** Build an evidence ledger from cited text spans and use the complete consulted-source list only for diagnostics. Send a compact, bounded ledger to a tool-free Responses call using strict JSON Schema and validate the result with Zod. Handle refusals, incomplete responses, and unknown evidence IDs. Validate identity, citation support, and permissions before accepting claims. Reuse already validated facts when a branch times out.
+3. **31–44 s · Extract and validate.** Build an evidence ledger from cited spans. Send a compact, bounded ledger to a tool-free classification call using JSON Schema and validate the result with Zod. Handle refusals, incomplete responses, and unknown evidence IDs. Validate identity, citation support, and permissions before accepting claims. Reuse already validated facts when a branch times out.
 4. **44–52 s · Prepare publication.** Persist the staged revision and lexical search material. Render the PDF from the same revision on a parallel branch. Start batched embeddings as background work. A failed PDF can be retried against its original revision.
 5. **52–56 s · Publish.** Check that the revision can serve chat and that the PDF is downloadable before declaring the initial run ready. Commit a consistent status and revision pointer. Publish a safe partial result if evidence or artifacts are missing. Keep 4 seconds for delivery and browser rendering.
 
 These are elapsed-time budgets from admission planning, with browser measurements beginning at submission. Use a server deadline and absolute cutoffs in the worker. Use explicit abort signals and disable automatic SDK retries on the deadline path. Meter queue delay, provider latency, PDF generation, and client delivery separately.
+
+Gemini follows the same search budget with URL Context on the submitted official page and a separate request for up to four configured external URLs. A branch with no configured external pages is skipped. Google Search grounding is excluded from persisted evidence.
 
 ## Persistence, retrieval, and media
 

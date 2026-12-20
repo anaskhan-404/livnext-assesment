@@ -6,9 +6,10 @@ These are the v1 contracts for the initial research implementation.
 
 | Method and path | Request | Response and behavior |
 | --- | --- | --- |
+| `POST /api/accounts` | `email` and `password`. | `201` with `authenticated: true` and an HTTP-only session cookie. A normalized email can register once. A duplicate returns `409`. |
 | `GET /api/session` | Existing workspace cookie, if present. | `200` with `authenticated`. |
-| `POST /api/session` | `accessToken` issued for a workspace membership. | `200` with `authenticated: true` and an HTTP-only session cookie. Invalid or expired tokens return `401`. |
-| `DELETE /api/session` | Same-origin request. | `200` with `authenticated: false` and an expired session cookie. |
+| `POST /api/session` | `email` and `password`, or an existing workspace `accessToken`. | `200` with `authenticated: true` and an HTTP-only session cookie. Invalid credentials or expired tokens return `401`. |
+| `DELETE /api/session` | Same-origin request. | `200` with `authenticated: false` and an expired session cookie. Password-account sessions are revoked on the server. |
 | `GET /api/research-runs` | Authenticated request. | `200` with `runs`, the workspace’s recent admissions in reverse chronological order. |
 | `POST /api/research-runs` | `websiteUrl`, optional `businessNameHint`, `locationHint`, and optional `agentProfile`. Required `Idempotency-Key` header. | `202` with `runId`, `businessId`, `acceptedAt`, `deadlineAt`, and `status`. Identical replay returns the original run. Reuse with materially different input returns `409`. |
 | `GET /api/research-runs/{runId}` | Authenticated request. | `200` with run status, connector outcomes, coverage, and an optional snapshot containing citations, `chatAvailable`, and PDF status. |
@@ -18,7 +19,7 @@ These are the v1 contracts for the initial research implementation.
 
 Admission and status responses include `websiteUrl`, nullable `businessNameHint`, and nullable `locationHint` for reopening and refreshing research. Status adds `agentProfile` as a versioned profile, official and external connector outcomes, coverage gaps, and a published snapshot when available. The snapshot includes its ID, business name, nullable location ID and name, publication timestamp, cited claims, a citation list, chat availability, and PDF status.
 
-The API resolves tenant membership from the authenticated principal. Tokens are provisioned for a workspace membership, stored as SHA-256 digests, and checked for expiry and revocation. The app uses an HTTP-only, SameSite=Lax cookie, with Secure enabled in production. Mutations reject cross-origin browser requests. Missing sessions return `401`. Return `404` for inaccessible resources to avoid exposing their existence. Other errors use `{ error: { code, message, requestId, retryable } }`. Return `422` for invalid fields and `429` for admission limits, with `Retry-After` when known. Identifiers are opaque UUIDs and timestamps are UTC ISO 8601 strings.
+The API resolves tenant membership from the authenticated principal. Account creation atomically creates a workspace, membership, credential record, and session. Passwords are 15 to 128 characters at registration and are stored as salted scrypt digests. Password-account sessions expire after seven days. Session tokens are stored as SHA-256 digests and checked for expiry and revocation. The app uses an HTTP-only, SameSite=Lax cookie, with Secure enabled in production. Mutations reject cross-origin browser requests. Missing sessions return `401`. Return `404` for inaccessible resources to avoid exposing their existence. Other errors use `{ error: { code, message, requestId, retryable } }`. Return `422` for invalid fields and `429` for capacity limits, with `Retry-After` when known. Identifiers are opaque UUIDs and timestamps are UTC ISO 8601 strings.
 
 - Run states are `queued`, `running`, `ready`, `partial`, `needs_input`, and `failed`. `ready` requires a matched business, substantive cited facts, a chat-ready revision, and an accessible PDF. Terminal states describe the initial run and never silently revert to `running`. Retry or clarification starts a new run. Optional background enrichment publishes a new revision.
 - Status reads stop reporting an active run after its deadline. Report the available terminal outcome even if the worker is unavailable. A cleanup job can persist that outcome, while the expired worker cannot publish new evidence into the initial run.
@@ -37,6 +38,8 @@ The API resolves tenant membership from the authenticated principal. Tokens are 
 | `ChatResult` | `answered`, `insufficient_evidence`, `conflicting_evidence`, or `needs_location`. Each factual answer segment references allowed evidence in the pinned snapshot and selected location. |
 
 The initial hosted search limits evidence to operator-approved hosts and verifies returned citations before accepting evidence. Review content requires its own approved connector and permission path.
+
+Gemini URL Context citations must refer to an exact supplied page with a successful retrieval outcome on an approved host. The worker accepts only cited, same-line facts and applies the same independent identity and evidence checks as the OpenAI connector. Google Search grounding is excluded from the knowledge base. In development, admission returns `503 research_setup_required` when worker configuration is missing.
 
 Use strict Zod validation at HTTP and provider boundaries. For model output, use structured schemas with required keys and nullable missing values, then validate business identity, evidence relationships, citation support, and rights in application code. Normalize web URLs, preserve paths where needed, and reject credentials and nonpublic targets. Treat source text as data and escape it in HTML and PDF outputs.
 

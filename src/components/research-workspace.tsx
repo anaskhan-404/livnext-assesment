@@ -79,7 +79,9 @@ export function ResearchWorkspace() {
   const [submitError, setSubmitError] = useState("");
   const [draftProfile, setDraftProfile] = useState(defaultProfile);
   const [savedProfile, setSavedProfile] = useState<{ businessId: string; profile: VersionedProfile }>();
-  const [token, setToken] = useState("");
+  const [authMode, setAuthMode] = useState<"sign-in" | "sign-up" | "access-token">("sign-in");
+  const [email, setEmail] = useState("");
+  const [credential, setCredential] = useState("");
   const [signingIn, setSigningIn] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [signInError, setSignInError] = useState("");
@@ -106,9 +108,12 @@ export function ResearchWorkspace() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const resolveSession = (result: "signed-in" | "signed-out") => {
+      if (!controller.signal.aborted) setSession((previous) => previous === "loading" ? result : previous);
+    };
     workspaceRequest<{ authenticated: boolean }>("/api/session", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) })
-      .then((result) => setSession(result.authenticated ? "signed-in" : "signed-out"))
-      .catch(() => { if (!controller.signal.aborted) setSession("signed-out"); });
+      .then((result) => resolveSession(result.authenticated ? "signed-in" : "signed-out"))
+      .catch(() => resolveSession("signed-out"));
     return () => controller.abort();
   }, []);
 
@@ -204,29 +209,37 @@ export function ResearchWorkspace() {
   }
 
   function openSignIn() {
-    setSignInError("");
+    changeAuthMode("sign-in");
     signInDialog.current?.showModal();
   }
 
-  async function signIn(event: FormEvent) {
+  function changeAuthMode(mode: typeof authMode) {
+    setAuthMode(mode);
+    setCredential("");
+    setSignInError("");
+  }
+
+  async function authenticate(event: FormEvent) {
     event.preventDefault();
-    if (signingIn || !token.trim()) return;
+    if (signingIn || !credential) return;
     setSigningIn(true);
     setSignInError("");
+    const signingUp = authMode === "sign-up";
+    const body = authMode === "access-token" ? { accessToken: credential.trim() } : { email, password: credential };
     try {
-      const result = await workspaceRequest<{ authenticated: boolean }>("/api/session", {
+      const result = await workspaceRequest<{ authenticated: boolean }>(signingUp ? "/api/accounts" : "/api/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessToken: token.trim() }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(10000),
       });
-      if (!result.authenticated) throw new Error("The access token did not start a session.");
+      if (!result.authenticated) throw new Error("The workspace session could not be started.");
       setSession("signed-in");
       signInDialog.current?.close();
     } catch (error) {
-      setSignInError(errorMessage(error, "Sign-in timed out. Please try again."));
+      setSignInError(errorMessage(error, "The request timed out. Please try again."));
     } finally {
-      setToken("");
+      setCredential("");
       setSigningIn(false);
     }
   }
@@ -338,7 +351,7 @@ export function ResearchWorkspace() {
         <label className="field-label" htmlFor="website-url">Business website</label>
         <div className="url-row">
           <div className="input-shell url-field"><Icon name="link" size={18} /><input ref={websiteInput} id="website-url" placeholder="https://example.com" value={form.websiteUrl} onChange={(event) => updateForm("websiteUrl", event.target.value)} inputMode="url" autoComplete="url" maxLength={2048} required /></div>
-          <button className="button primary start-button" type="submit" disabled={waiting || session === "loading"}>{waiting ? "Research in progress" : "Start research"} <Icon name="arrow" size={17} /></button>
+          <button className="button primary start-button" type="submit" disabled={waiting}>{waiting ? "Research in progress" : "Start research"} <Icon name="arrow" size={17} /></button>
         </div>
         <button className="text-button hint-toggle" type="button" aria-expanded={hintsOpen} aria-controls="identity-hints" onClick={() => setHintsOpen(!hintsOpen)}><Icon name={hintsOpen ? "down" : "plus"} size={16} /> Business name or location hints <span className="optional">Optional</span></button>
         <div className="field-pair" id="identity-hints" hidden={!hintsOpen}>
@@ -389,7 +402,7 @@ export function ResearchWorkspace() {
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><Icon name="chevron" size={14} /><strong>{views.find(({ key }) => key === view)?.label}</strong></div>
           <div className="account">
-            {session === "signed-in" ? <button type="button" className="button secondary account-button" onClick={() => void signOut()} disabled={submitting}><Icon name="logout" size={17} /> Sign out</button> : <button type="button" className="button secondary account-button" onClick={openSignIn} disabled={session === "loading"}><Icon name="key" size={17} /> Sign in</button>}
+            {session === "signed-in" ? <button type="button" className="button secondary account-button" onClick={() => void signOut()} disabled={submitting}><Icon name="logout" size={17} /> Sign out</button> : <button type="button" className="button secondary account-button" onClick={openSignIn}><Icon name="key" size={17} /> Sign in</button>}
           </div>
         </header>
         <main id="workspace-main" className="main-content" tabIndex={-1}>
@@ -428,12 +441,23 @@ export function ResearchWorkspace() {
         </main>
       </div>
 
-      <dialog className="sign-in-dialog" ref={signInDialog} aria-labelledby="workspace-sign-in-title" onClose={() => { setToken(""); setSignInError(""); }}>
-        <div className="dialog-heading"><PanelHeading icon="key" title="Sign in to Livnext" subtitle="Enter your workspace access token." titleId="workspace-sign-in-title" /><button type="button" className="icon-button" onClick={() => signInDialog.current?.close()} aria-label="Close sign-in"><Icon name="close" size={19} /></button></div>
-        <form className="agent-form" onSubmit={signIn}>
-          <label className="field">Access token<input type="password" value={token} onChange={(event) => setToken(event.target.value)} required autoComplete="off" autoFocus /></label>
+      <dialog className="sign-in-dialog" ref={signInDialog} aria-labelledby="workspace-sign-in-title" onClose={() => { setCredential(""); setSignInError(""); }}>
+        <div className="dialog-heading"><PanelHeading icon="key" title={authMode === "sign-up" ? "Create your account" : "Sign in to Livnext"} subtitle={authMode === "access-token" ? "Enter your workspace access token." : undefined} titleId="workspace-sign-in-title" /><button type="button" className="icon-button" onClick={() => signInDialog.current?.close()} aria-label="Close account dialog"><Icon name="close" size={19} /></button></div>
+        <form className="agent-form" onSubmit={authenticate}>
+          {authMode !== "access-token" && <label className="field">Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required autoFocus /></label>}
+          <label className="field">{authMode === "access-token" ? "Access token" : "Password"}
+            <input key={authMode} type="password" value={credential} onChange={(event) => setCredential(event.target.value)} required
+              minLength={authMode === "sign-up" ? 15 : undefined} maxLength={128}
+              autoComplete={authMode === "sign-up" ? "new-password" : authMode === "access-token" ? "off" : "current-password"}
+              aria-describedby={authMode === "sign-up" ? "signup-password-help" : undefined} />
+            {authMode === "sign-up" && <small id="signup-password-help">Use at least 15 characters.</small>}
+          </label>
           {signInError && <p className="form-error" role="alert">{signInError}</p>}
-          <button type="submit" className="button primary" disabled={signingIn || !token.trim()}>{signingIn ? "Signing in…" : "Sign in"} <Icon name="arrow" size={16} /></button>
+          <button type="submit" className="button primary" disabled={signingIn}>{signingIn ? "Please wait…" : authMode === "sign-up" ? "Create account" : "Sign in"} <Icon name="arrow" size={16} /></button>
+          {authMode === "sign-in" ? <div className="report-actions">
+            <button type="button" className="text-button" onClick={() => changeAuthMode("sign-up")} disabled={signingIn}>Create an account</button>
+            <button type="button" className="text-button" onClick={() => changeAuthMode("access-token")} disabled={signingIn}>Use an access token</button>
+          </div> : <button type="button" className="text-button" onClick={() => changeAuthMode("sign-in")} disabled={signingIn}>Back to sign in</button>}
         </form>
       </dialog>
     </div>

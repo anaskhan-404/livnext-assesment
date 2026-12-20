@@ -1,21 +1,32 @@
 import { createHash } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { getPool } from "./db/connection";
 import { findSessionTenant } from "./db/repository";
 import { HttpError } from "./http";
 
 const cookieName = "livnext_session";
 export const accessTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
+export function sessionDigest(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 export async function resolveAccessToken(token: string | undefined) {
   const parsed = accessTokenSchema.safeParse(token);
   if (!parsed.success) return null;
-  const digest = createHash("sha256").update(parsed.data).digest("hex");
-  return findSessionTenant(digest);
+  return findSessionTenant(sessionDigest(parsed.data));
 }
 
 export function resolveSession(request: NextRequest) {
   return resolveAccessToken(request.cookies.get(cookieName)?.value);
+}
+
+export async function revokeSession(request: NextRequest) {
+  const token = accessTokenSchema.safeParse(request.cookies.get(cookieName)?.value);
+  if (token.success) {
+    await getPool().query("SELECT livnext.revoke_account_session($1)", [sessionDigest(token.data)]);
+  }
 }
 
 export async function requireTenant(request: NextRequest) {

@@ -1,6 +1,6 @@
 # PostgreSQL setup
 
-Use a dedicated Neon database or branch with pgvector available. Apply [the initial migration](migrations/001_research.sql) once as the migration owner. Use separate login roles for the application and worker, with the worker inheriting the application role. Supply production credentials via environment secrets.
+Use a dedicated Railway PostgreSQL database with pgvector available. Apply [the research migration](migrations/001_research.sql) and [the accounts migration](migrations/002_accounts.sql) in order as the migration owner. On an existing database with the research migration applied, apply only the accounts migration. Use separate login roles for the application and worker, with the worker inheriting the application role. Supply production credentials via environment secrets. [Railway PostgreSQL](https://docs.railway.com/databases/postgresql)
 
 ```sql
 CREATE ROLE livnext_app LOGIN NOSUPERUSER NOBYPASSRLS;
@@ -27,9 +27,16 @@ GRANT UPDATE (current_snapshot_id) ON livnext.businesses TO livnext_worker;
 GRANT UPDATE ON livnext.research_runs, livnext.jobs TO livnext_worker;
 GRANT EXECUTE ON FUNCTION livnext.lookup_session(text) TO livnext_app;
 GRANT EXECUTE ON FUNCTION livnext.queued_tenants() TO livnext_worker;
+GRANT EXECUTE ON FUNCTION livnext.register_account(text, text, text),
+  livnext.begin_account_login(text), livnext.open_account_session(text, text, text),
+  livnext.revoke_account_session(text) TO livnext_app;
 ```
 
-Set `DATABASE_URL` to the application login and `DATABASE_WORKER_URL` to the worker login. Use SSL for Neon connection strings. Every scoped repository operation uses a transaction-local tenant setting on one checked-out connection. The scheduler function can list eligible tenant IDs. It grants access to neither rows nor artifact bytes outside a scoped transaction.
+Set `DATABASE_URL` to the application login and `DATABASE_WORKER_URL` to the worker login. Use the Railway private database host when the services share a Railway environment. Set `APP_ORIGIN` on the web service to its public HTTPS origin. Every scoped repository operation uses a transaction-local tenant setting on one checked-out connection. The scheduler function exposes eligible tenant IDs. [Railway private networking](https://docs.railway.com/networking/private-networking)
+
+The dashboard creates accounts with email and password. Each new account receives a private workspace and a session that expires after seven days. The app role reaches accounts through the granted functions. The credential table stays private to the migration owner.
+
+## Existing access tokens
 
 Generate 32 cryptographically random bytes and encode them as an unpadded, 43-character base64url token. Hash the encoded UTF-8 string with SHA-256 and store its lowercase hex digest. Give the original token only to the authorized member. In psql, set the named variables as part of the trusted provisioning workflow.
 

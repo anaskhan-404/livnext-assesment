@@ -2,7 +2,7 @@
 
 ## User workflow
 
-1. Sign in and enter a public business website URL. Optionally supply a business name or location hint and configure the agent while research runs.
+1. Create a private workspace with an email and password or sign in to an existing workspace. Enter a public business website URL. Optionally supply a business name or location hint and configure the agent while research runs.
 2. See progress for official-site research, external research, and publication. Reopening the page resumes the same run.
 3. Review a dated business profile with clickable citations, source coverage, unresolved conflicts, and missing information. Confirm the intended business or location when evidence is ambiguous.
 4. Download a private PDF generated from the published research revision. Ask questions of the personalized agent and receive answers supported by the same business knowledge base.
@@ -12,9 +12,10 @@
 ## Evidence and storage
 
 - Research the submitted website and credible external sources concurrently. Prioritize relevant official pages for business self-reported information, authoritative directories for corroboration, and licensed reviews for customer experiences.
+- Gemini URL Context can use the submitted official page and explicitly approved external pages. An official-only revision can provide cited chat and a PDF while reporting missing independent corroboration.
 - Match external evidence to the business and, when applicable, the branch. Preserve source dates, citations, limitations, and unresolved conflicts. Label customer experiences as such.
 - Enforce display, processing, retention, export, and indexing permissions per source. Review connectors require an approved access and reuse path. Google Places review data requires a separate policy and licensing decision before persistence or export. Automatic Facebook Group ingestion is outside the initial release.
-- Persist allowed evidence, claims, and retrieval passages in Neon PostgreSQL with pgvector. Scope every operation to the signed-in tenant, business, location when selected, and published revision.
+- Persist allowed evidence, claims, and retrieval passages in Railway PostgreSQL with pgvector. Scope every operation to the signed-in tenant, business, location when selected, and published revision.
 - Apply personality to the wording only. Ask for clarification when the location is uncertain and abstain when the available evidence cannot support the requested fact.
 
 ## Acceptance for the 60-second experience
