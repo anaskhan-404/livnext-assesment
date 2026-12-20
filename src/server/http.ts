@@ -28,7 +28,9 @@ export function notFound() {
 
 export function requireSameOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
-  const workspaceOrigin = process.env.APP_ORIGIN ? new URL(process.env.APP_ORIGIN).origin : request.nextUrl.origin;
+  const railwayDomain = process.env.RAILWAY_PUBLIC_DOMAIN;
+  const configuredOrigin = process.env.APP_ORIGIN || (railwayDomain ? `https://${railwayDomain}` : undefined);
+  const workspaceOrigin = configuredOrigin ? new URL(configuredOrigin).origin : request.nextUrl.origin;
   if ((origin && origin !== workspaceOrigin) || request.headers.get("sec-fetch-site") === "cross-site") {
     throw new HttpError(403, "cross_origin_request", "This request must come from the workspace origin.");
   }

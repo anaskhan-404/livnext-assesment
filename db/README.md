@@ -32,7 +32,7 @@ GRANT EXECUTE ON FUNCTION livnext.register_account(text, text, text),
   livnext.revoke_account_session(text) TO livnext_app;
 ```
 
-Set `DATABASE_URL` to the application login and `DATABASE_WORKER_URL` to the worker login. Use the Railway private database host when the services share a Railway environment. Set `APP_ORIGIN` on the web service to its public HTTPS origin. Every scoped repository operation uses a transaction-local tenant setting on one checked-out connection. The scheduler function exposes eligible tenant IDs. [Railway private networking](https://docs.railway.com/networking/private-networking)
+Set `DATABASE_URL` to the application login and `DATABASE_WORKER_URL` to the worker login. Use the Railway private database host when the services share a Railway environment. The web service uses Railway's public domain for same-origin checks. Set `APP_ORIGIN` to override it. Every scoped repository operation uses a transaction-local tenant setting on one checked-out connection. The scheduler function exposes eligible tenant IDs. [Railway private networking](https://docs.railway.com/networking/private-networking) · [Railway variables](https://docs.railway.com/variables/reference)
 
 The dashboard creates accounts with email and password. Each new account receives a private workspace and a session that expires after seven days. The app role reaches accounts through the granted functions. The credential table stays private to the migration owner.
 

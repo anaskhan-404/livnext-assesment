@@ -5,7 +5,7 @@ Livnext turns a public business website into a cited research profile. Workspace
 ## What the application includes
 
 - A Next.js dashboard for workspace sign-in, research history, progress, citations, and agent preferences.
-- Official-site research through Gemini URL Context or OpenAI hosted web search. External research runs in parallel when eligible sources are configured. The server checks approved sources and validates evidence before publishing.
+- Parallel official-site and external research through OpenAI hosted web search. The server checks citations against approved source domains and validates the evidence used for published claims.
 - A standalone Node.js worker backed by PostgreSQL. Run IDs, job leases, and publication deadlines let the dashboard resume an existing run and show a partial result or a recovery state when needed.
 - Tenant-scoped storage, PostgreSQL full-text retrieval for cited chat, and private PDF downloads tied to the same published revision. Agent style settings are versioned separately from research.
 
@@ -22,15 +22,16 @@ Open [the local workspace](http://localhost:3000). The sign-in screen is availab
 
 Apply the migrations and configure the application login using the [Railway database setup guide](db/README.md). Set `DATABASE_URL` in `.env` to enable sign-up and sign-in. The worker and provider credentials are needed when you test research.
 
-For research, configure `DATABASE_WORKER_URL`, `GEMINI_API_KEY`, and `RESEARCH_ALLOWED_DOMAINS` using `.env.example`. Add the business's approved host to the list. Gemini reads the submitted page through [URL Context](https://ai.google.dev/gemini-api/docs/url-context). Submit the specific page that contains the facts you want researched. For external corroboration, add approved publication or directory hosts to the allowlist and put their exact page URLs in `RESEARCH_EXTERNAL_URLS`. Gemini takes precedence if both provider keys are set. The OpenAI connector uses `OPENAI_API_KEY` when the Gemini key is absent.
+For research, also configure `DATABASE_WORKER_URL`, `OPENAI_API_KEY`, `OPENAI_RESEARCH_MODEL`, and `RESEARCH_ALLOWED_DOMAINS` using `.env.example`. Approve domains for each required evidence use before adding them to the list.
 
-Restart the web process after configuring it. In a separate terminal, start the worker from the project directory.
+Restart the web process after configuring it. In a separate terminal, build and start the worker from the project directory.
 
 ```sh
-npm run worker:dev
+npm run worker:build
+node --env-file=.env dist/worker/server/worker-entry.js
 ```
 
-Create an account or sign in, submit an approved business website, and follow the run. A cited official-only result can publish as a partial revision with grounded chat and a knowledge PDF. The PDF is available from Research results and the Knowledge library when the revision includes exportable evidence.
+Create an account or sign in, submit an approved business website, and use the run page to follow the result. Availability of chat and PDF downloads depends on the evidence and published revision.
 
 ## Checks
 

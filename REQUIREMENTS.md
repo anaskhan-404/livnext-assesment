@@ -12,7 +12,6 @@
 ## Evidence and storage
 
 - Research the submitted website and credible external sources concurrently. Prioritize relevant official pages for business self-reported information, authoritative directories for corroboration, and licensed reviews for customer experiences.
-- Gemini URL Context can use the submitted official page and explicitly approved external pages. An official-only revision can provide cited chat and a PDF while reporting missing independent corroboration.
 - Match external evidence to the business and, when applicable, the branch. Preserve source dates, citations, limitations, and unresolved conflicts. Label customer experiences as such.
 - Enforce display, processing, retention, export, and indexing permissions per source. Review connectors require an approved access and reuse path. Google Places review data requires a separate policy and licensing decision before persistence or export. Automatic Facebook Group ingestion is outside the initial release.
 - Persist allowed evidence, claims, and retrieval passages in Railway PostgreSQL with pgvector. Scope every operation to the signed-in tenant, business, location when selected, and published revision.
