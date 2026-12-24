@@ -21,6 +21,8 @@ The current implementation uses Gemini Interactions or OpenAI Responses with JSO
 
 The private Markdown knowledge document is generated from the immutable revision behind chat retrieval. Refresh publishes another revision and keeps the old document addressable. Independent search checks CC0 Wikidata records in parallel with approved directories and publications.
 
+The dashboard chat resolves a business name or website against saved workspace research and answers from indexed evidence in the matched revision. It shows which report it used and links to the PDF when ready. The business-specific chat endpoint also supports sending an eligible PDF inline to Gemini.
+
 Interactive Gemini web search uses Google Search grounding in the web service. It requires Google Search quota and shows the grounded answer, citations and Google suggestions together in a private, non-persisted result page.
 
 ## First usable research revision

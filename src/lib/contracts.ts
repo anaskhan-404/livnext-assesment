@@ -139,3 +139,21 @@ export const chatResultSchema = z.strictObject({
   citations: z.array(citationSchema),
 });
 export type ChatResult = z.infer<typeof chatResultSchema>;
+
+export const workspaceChatRequestSchema = chatRequestSchema.pick({ message: true, previousQuestions: true }).extend({
+  contextSnapshotId: z.uuid().optional(),
+});
+export type WorkspaceChatRequest = z.infer<typeof workspaceChatRequestSchema>;
+
+export const workspaceChatResultSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("clarification"), message: z.string() }),
+  z.strictObject({
+    kind: z.literal("result"),
+    result: chatResultSchema,
+    report: z.strictObject({
+      businessId: z.uuid(), businessName: z.string(), locationName: z.string().nullable(),
+      publishedAt: dateTime, downloadAvailable: z.boolean(),
+    }),
+  }),
+]);
+export type WorkspaceChatResult = z.infer<typeof workspaceChatResultSchema>;

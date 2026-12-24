@@ -7,7 +7,7 @@ import {
   chatHistoryLimit,
   chatHistoryQuestionLimit,
   type AgentProfile,
-  type ChatResult,
+  type WorkspaceChatResult,
   type Citation,
   type ResearchAdmission,
   type ResearchRunStatus,
@@ -218,32 +218,32 @@ export function ReportLink({ businessId, snapshot, onCheck }: { businessId: stri
   </div>;
 }
 
-export function ChatPanel({ snapshot, businessId, profile }: { snapshot?: Snapshot; businessId?: string; profile: AgentProfile }) {
+export function ChatPanel({ snapshot, signedIn }: { snapshot?: Snapshot; signedIn: boolean }) {
   const [message, setMessage] = useState("");
-  const [history, setHistory] = useState<Array<{ question: string; result: ChatResult }>>([]);
+  const [history, setHistory] = useState<Array<{ question: string; response: WorkspaceChatResult }>>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const available = Boolean(snapshot?.chatAvailable && businessId);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
-    if (!snapshot || !businessId || !message.trim() || pending) return;
+    if (!signedIn || !message.trim() || pending) return;
     const question = message.trim();
     setPending(true);
     setError("");
     try {
-      const result = await workspaceRequest<ChatResult>(`/api/businesses/${encodeURIComponent(businessId)}/chat`, {
+      const lastResponse = history.at(-1)?.response;
+      const contextSnapshotId = lastResponse?.kind === "result" ? lastResponse.result.snapshotId : snapshot?.snapshotId;
+      const response = await workspaceRequest<WorkspaceChatResult>("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: question,
           previousQuestions: history.slice(-chatHistoryLimit).map(({ question }) => question.slice(0, chatHistoryQuestionLimit)),
-          snapshotId: snapshot.snapshotId,
-          ...(snapshot.locationId && { locationId: snapshot.locationId }),
+          contextSnapshotId,
         }),
         signal: AbortSignal.timeout(30000),
       });
-      setHistory((previous) => [...previous, { question, result }]);
+      setHistory((previous) => [...previous, { question, response }]);
       setMessage("");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not answer the question. Try again.");
@@ -254,21 +254,25 @@ export function ChatPanel({ snapshot, businessId, profile }: { snapshot?: Snapsh
 
   return (
     <section className="panel chat-panel">
-      <PanelHeading icon="chat" title="Ask your agent" subtitle={available ? profile.displayName : "Answers grounded in your research."} />
-      {history.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="chat" size={24} /></span><h3>{available ? "What would you like to know?" : "Your agent will appear here"}</h3><p>{available ? "Ask about the business, its services, or the sources in this revision." : "Chat opens when a research revision is ready to answer questions."}</p></div>}
+      <PanelHeading icon="chat" title="Ask your agent" subtitle="Search your saved research" />
+      {history.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="chat" size={24} /></span><h3>{signedIn ? "What would you like to know?" : "Sign in to ask your agent"}</h3><p>{signedIn ? "Include a business name or website from a saved report." : "Sign in to search your workspace’s published reports."}</p></div>}
       {history.length > 0 && <div className="chat-history" role="log" aria-label="Research chat">
-        {history.map(({ question, result }, index) => <article key={index}>
+        {history.map(({ question, response }, index) => <article key={index}>
           <p className="question">{question}</p>
-          <div className="answer"><span className="fact-heading">{chatLabels[result.status]}</span><p>{result.answer}</p>
-            <div className="citation-list">{result.citations.map((citation) => <SourceLink citation={citation} key={citation.sourceId} />)}</div>
-          </div>
+          {response.kind === "clarification" ? <div className="answer"><p>{response.message}</p></div> :
+            <div className="answer">
+              <span className="fact-heading">{chatLabels[response.result.status]}</span><p>{response.result.answer}</p>
+              <p className="small-note">{response.report.businessName}{response.report.locationName && ` · ${response.report.locationName}`} · {formatDate(response.report.publishedAt)}</p>
+              <div className="citation-list">{response.result.citations.map((citation) => <SourceLink citation={citation} key={citation.sourceId} />)}</div>
+              {response.report.downloadAvailable && <a className="text-button" href={`/api/businesses/${response.report.businessId}/snapshots/${response.result.snapshotId}/report`}>Download source PDF</a>}
+            </div>}
         </article>)}
       </div>}
       {pending && <p className="small-note" role="status">Checking the published evidence…</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <form className="chat-form" onSubmit={ask}>
-        <label className="input-shell"><input aria-label="Question for your agent" placeholder="Ask a question…" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={2000} disabled={!available || pending} /></label>
-        <button className="button primary send-button" type="submit" disabled={!available || !message.trim() || pending} aria-label="Send question"><Icon name="send" size={17} /></button>
+        <label className="input-shell"><input aria-label="Question about your saved research" placeholder="Ask about a researched business…" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={2000} disabled={!signedIn || pending} /></label>
+        <button className="button primary send-button" type="submit" disabled={!signedIn || !message.trim() || pending} aria-label="Send question"><Icon name="send" size={17} /></button>
       </form>
       <details>
         <summary>Search the web with Gemini</summary>

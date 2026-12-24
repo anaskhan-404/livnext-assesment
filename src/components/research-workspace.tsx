@@ -464,7 +464,7 @@ export function ResearchWorkspace() {
               {snapshot && snapshotRun && <div className="report-actions"><button type="button" className="button secondary" disabled={waiting} onClick={() => void startResearch(formFromRun(current ?? snapshotRun))}><Icon name="refresh" size={17} /> Refresh research</button><ReportLink businessId={snapshotRun.businessId} snapshot={snapshot} onCheck={checkReport} /></div>}
               {!snapshot && <button type="button" className="text-button" onClick={() => navigate("knowledge")}>Open library <Icon name="arrow" size={17} /></button>}
             </div>
-            <div className="content-grid results-grid"><SnapshotPanel key={`knowledge-${snapshot?.snapshotId ?? "empty"}`} snapshot={snapshot} run={snapshotRun ?? current} /><ChatPanel key={`chat-${snapshot?.snapshotId ?? "empty"}`} snapshot={snapshot} businessId={snapshotRun?.businessId} profile={versionedProfile.profile} /></div>
+            <div className="content-grid results-grid"><SnapshotPanel key={`knowledge-${snapshot?.snapshotId ?? "empty"}`} snapshot={snapshot} run={snapshotRun ?? current} /><ChatPanel key={`chat-${session}`} snapshot={snapshot} signedIn={session === "signed-in"} /></div>
           </>}
           {view === "research" && <>
             <div className="section-heading page-heading"><div><h1>Research</h1><p>Start a new run or revisit earlier work.</p></div></div>
@@ -475,7 +475,7 @@ export function ResearchWorkspace() {
           </>}
           {view === "knowledge" && <>
             <div className="section-heading page-heading"><div><h1>Knowledge library</h1><p>Browse the claims and sources in your published research.</p></div>{snapshot && snapshotRun && <ReportLink businessId={snapshotRun.businessId} snapshot={snapshot} onCheck={checkReport} />}</div>
-            <div className="content-grid results-grid"><SnapshotPanel key={`knowledge-${snapshot?.snapshotId ?? "empty"}`} snapshot={snapshot} run={snapshotRun ?? current} library /><ChatPanel key={`chat-${snapshot?.snapshotId ?? "empty"}`} snapshot={snapshot} businessId={snapshotRun?.businessId} profile={versionedProfile.profile} /></div>
+            <div className="content-grid results-grid"><SnapshotPanel key={`knowledge-${snapshot?.snapshotId ?? "empty"}`} snapshot={snapshot} run={snapshotRun ?? current} library /><ChatPanel key={`chat-${session}`} snapshot={snapshot} signedIn={session === "signed-in"} /></div>
             {historyPanel}
           </>}
           {view === "agent" && <>

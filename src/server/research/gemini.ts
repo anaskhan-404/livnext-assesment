@@ -65,13 +65,18 @@ function outputMessages(steps: z.infer<typeof interactionSchema>["steps"]) {
   return messages;
 }
 
-export async function requestGemini({ instructions, input, schema }: {
+export async function requestGemini({ instructions, input, schema, pdf }: {
   instructions: string;
   input: string;
   schema?: Record<string, unknown>;
+  pdf?: Buffer;
 }, signal: AbortSignal) {
   const interaction = await runGeminiInteraction({
-    system_instruction: instructions, input,
+    system_instruction: instructions,
+    input: pdf ? [
+      { type: "document", data: pdf.toString("base64"), mime_type: "application/pdf" },
+      { type: "text", text: input },
+    ] : input,
     generation_config: { max_output_tokens: schema ? 2600 : 1800, thinking_level: "minimal" },
     ...(schema ? { response_format: { type: "text", mime_type: "application/json", schema } }
       : { tools: [{ type: "url_context" }] }),

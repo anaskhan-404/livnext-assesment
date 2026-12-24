@@ -21,6 +21,7 @@
 - Persist allowed evidence, claims, and retrieval passages in Railway PostgreSQL with pgvector. Scope every operation to the signed-in tenant, business, location when selected, and published revision.
 - Apply personality to the wording only. Ask for clarification when the location is uncertain and abstain when the available evidence cannot support the requested fact.
 - Use recent user questions to interpret follow-ups. Support factual answers with authorized evidence from the selected research revision.
+- Let users ask about published research in their workspace without opening a report first. Match the business and branch, retrieve cited evidence behind its report, and let users download that revision's PDF when available.
 
 ## Acceptance for the 60-second experience
 
