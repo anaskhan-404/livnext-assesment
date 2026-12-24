@@ -185,16 +185,12 @@ test("chat preserves conflicts, abstains on unsupported details and ignores evid
   assert.equal(composeAnswer(context, { message: "Where?", locationId: randomUUID() }).status, "needs_location");
 });
 
-test("Responses payloads use filtered web tools then strict tool-free classification", async (t) => {
+test("Responses scopes official search and discovers external evidence before tool-free classification", async (t) => {
   const priorKey = process.env.OPENAI_API_KEY;
-  const priorDomains = process.env.RESEARCH_ALLOWED_DOMAINS;
   process.env.OPENAI_API_KEY = "fixture";
-  process.env.RESEARCH_ALLOWED_DOMAINS = "journal.org";
   t.after(() => {
     if (priorKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = priorKey;
-    if (priorDomains === undefined) delete process.env.RESEARCH_ALLOWED_DOMAINS;
-    else process.env.RESEARCH_ALLOWED_DOMAINS = priorDomains;
   });
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(url, "https://api.openai.com/v1/responses");
@@ -205,9 +201,8 @@ test("Responses payloads use filtered web tools then strict tool-free classifica
     let part;
     if (body.tools) {
       const filters = body.tools[0].filters;
-      const external = !!filters.blocked_domains;
-      assert.deepEqual(filters.allowed_domains, [external ? "journal.org" : "acme.com"]);
-      if (external) assert.deepEqual(filters.blocked_domains, ["acme.com"]);
+      const external = filters === undefined;
+      if (!external) assert.deepEqual(filters.allowed_domains, ["acme.com"]);
       output.push({ type: "web_search_call", status: "completed", action: { sources: [{ url: "https://ignored.org" }] } });
       part = external ? message(witness, "https://journal.org/acme") : message(line, target.href);
     } else {
@@ -230,8 +225,8 @@ test("Responses payloads use filtered web tools then strict tool-free classifica
 
 test("Gemini accepts cited facts only from supplied pages with successful URL Context retrieval", async (t) => {
   for (const [key, value] of Object.entries({
-    GEMINI_API_KEY: "fixture", RESEARCH_ALLOWED_DOMAINS: "journal.org",
-    RESEARCH_EXTERNAL_URLS: "https://journal.org/acme,https://not-approved.org/acme",
+    GEMINI_API_KEY: "fixture", BRAVE_SEARCH_API_KEY: "", OPENAI_API_KEY: "",
+    RESEARCH_EXTERNAL_URLS: "https://journal.org/acme",
   })) {
     const previous = process.env[key];
     process.env[key] = value;
@@ -241,6 +236,7 @@ test("Gemini accepts cited facts only from supplied pages with successful URL Co
   let officialAttempts = 0;
   let externalAttempts = 0;
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (new URL(url).hostname === "en.wikipedia.org") return Response.json({ query: {} });
     assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/interactions");
     assert.equal(new Headers(init.headers).get("x-goog-api-key"), "fixture");
     const body = JSON.parse(String(init.body));
@@ -287,19 +283,18 @@ test("Gemini accepts cited facts only from supplied pages with successful URL Co
   assert.equal(official.evidence[0].source.provider, "gemini");
   const { revision } = await extract(input, [...official.evidence, ...external.evidence], signal);
   assert.equal(revision?.status, "ready");
-  process.env.RESEARCH_ALLOWED_DOMAINS = "";
-  await assert.rejects(search("external", input, signal), { code: "usage_restricted" });
+  process.env.RESEARCH_EXTERNAL_URLS = "";
+  await assert.rejects(search("external", input, signal), { code: "no_citations" });
   await assert.rejects(search("official", { websiteUrl: "https://www.reddit.com/r/example" }, signal),
     { code: "usage_restricted" });
 });
 
-test("Gemini researches approved ranked pages and keeps facts from the same independently matched source", async (t) => {
+test("Gemini discovers external ranked pages and keeps facts from the same independently matched source", async (t) => {
   const officialPage = "https://acme.com/services";
   const article = "https://journal.org/acme";
   const unrelated = "https://journal.org/another-acme";
   for (const [key, value] of Object.entries({
     GEMINI_API_KEY: "fixture", BRAVE_SEARCH_API_KEY: "fixture",
-    RESEARCH_ALLOWED_DOMAINS: "acme.com,journal.org,reddit.com",
     RESEARCH_OFFICIAL_PAGES: JSON.stringify({ [target.href]: [officialPage] }), RESEARCH_EXTERNAL_URLS: "",
   })) {
     const previous = process.env[key];
@@ -311,7 +306,7 @@ test("Gemini researches approved ranked pages and keeps facts from the same inde
   const anchoredFact = "Acme offers annual tuneups in East.";
   t.mock.method(globalThis, "fetch", async (url: string | URL, init: RequestInit) => {
     if (new URL(url).hostname === "api.search.brave.com") {
-      const external = new URL(url).searchParams.get("q")?.includes("site:journal.org");
+      const external = new URL(url).searchParams.get("q")?.includes("-site:acme.com");
       const urls = external ? [article, unrelated, "https://reddit.com/r/acme"] : [target.href, "https://acme.com/west"];
       return Response.json({ web: { results: urls.map((url) => ({ url })) } });
     }

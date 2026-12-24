@@ -5,7 +5,7 @@ Livnext turns a public business website into a cited research profile. Workspace
 ## What the application includes
 
 - A Next.js dashboard for workspace sign-in, research history, progress, citations, and agent preferences.
-- Official-site research through Gemini URL Context or OpenAI hosted web search. External research runs in parallel when eligible sources are configured. The server checks approved sources and validates evidence before publishing.
+- Official-site research through Gemini URL Context or OpenAI hosted web search. External research runs in parallel and discovers sources without a domain allowlist. The server verifies the business match and citations before publishing.
 - A standalone Node.js worker backed by PostgreSQL. Run IDs, job leases, and publication deadlines let the dashboard resume an existing run and show a partial result or a recovery state when needed.
 - Cited chat retrieves claims and passages from the selected PostgreSQL revision and uses Gemini or OpenAI to answer questions and follow-ups. Private PDF downloads use the same revision. Agent style settings are versioned separately from research.
 
@@ -22,7 +22,7 @@ Open [the local workspace](http://localhost:3000). The sign-in screen is availab
 
 Apply the migrations and configure the application login using the [Railway database setup guide](db/README.md). Set `DATABASE_URL` in `.env` to enable sign-up and sign-in. The worker and provider credentials are needed when you test research.
 
-For research, configure `DATABASE_WORKER_URL` and `GEMINI_API_KEY` using `.env.example`. Users can submit a public business website directly. Gemini reads the submitted page through [URL Context](https://ai.google.dev/gemini-api/docs/url-context). For independent corroboration, add approved publication or directory hosts to `RESEARCH_ALLOWED_DOMAINS` and configure their page URLs or optional search discovery. Gemini takes precedence if both provider keys are set. The OpenAI connector uses `OPENAI_API_KEY` when the Gemini key is absent.
+For research, configure `DATABASE_WORKER_URL` and `GEMINI_API_KEY` using `.env.example`. Gemini reads the submitted page through [URL Context](https://ai.google.dev/gemini-api/docs/url-context). For broad independent discovery with Gemini, set `BRAVE_SEARCH_API_KEY`. The worker can also look up outbound links from Wikipedia articles that reference the business website and check Wikidata for a matching record. Exact external URLs are optional seeds. If Gemini finds no external evidence and `OPENAI_API_KEY` is configured, the worker tries OpenAI web search within the remaining deadline. OpenAI also supports research on its own.
 
 Set `GEMINI_API_KEY` or `OPENAI_API_KEY` in the web process environment for generated chat answers. Without a key, chat can still return matching saved claims. Restart the web process after configuring it. In a separate terminal, start the worker from the project directory.
 
@@ -30,7 +30,7 @@ Set `GEMINI_API_KEY` or `OPENAI_API_KEY` in the web process environment for gene
 npm run worker:dev
 ```
 
-Create an account or sign in, submit an approved business website, and follow the run. A cited official-only result can publish as a partial revision with grounded chat and a knowledge PDF. The PDF is available from Research results and the Knowledge library when the revision includes exportable evidence.
+Create an account or sign in, submit a public business website, and follow the run. A cited official-only result can publish as a partial revision with grounded chat and a knowledge PDF. The PDF is available from Research results and the Knowledge library when the revision includes exportable evidence.
 
 ## Checks
 

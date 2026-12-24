@@ -19,6 +19,15 @@ export async function findChatReports(tenantId: string, message: string, context
       `WITH candidates AS (
          SELECT s.business_id, s.id, s.business_name, s.location_id, l.name AS location_name,
            s.published_at, s.pdf_status,
+           CASE
+             WHEN (length(aliases.name_alias) >= 2 AND strpos($2, ' ' || aliases.name_alias || ' ') > 0) OR
+                  (aliases.domain_alias <> '' AND strpos($2, ' ' || aliases.domain_alias || ' ') > 0) OR
+                  (length(aliases.host_label) >= 4 AND aliases.host_label NOT IN ('sites', 'github', 'linktr', 'medium')
+                    AND strpos($2, ' ' || aliases.host_label || ' ') > 0) THEN 2
+             WHEN length(short.name) >= 4 AND short.name NOT IN ('about', 'company', 'global', 'international', 'national', 'online', 'tell', 'what')
+               AND strpos($2, ' ' || short.name || ' ') > 0 THEN 1
+             ELSE 0
+           END AS match_strength,
            aliases.location_alias <> '' AND strpos($2, ' ' || aliases.location_alias || ' ') > 0 AS location_match
          FROM livnext.snapshots AS s
          JOIN livnext.businesses AS b ON (b.tenant_id, b.id) = (s.tenant_id, s.business_id)
@@ -32,14 +41,11 @@ export async function findChatReports(tenantId: string, message: string, context
              trim(regexp_replace(website.host, '[^[:alnum:]]+', ' ', 'g')) AS domain_alias,
              split_part(website.host, '.', 1) AS host_label
          ) AS aliases
-         WHERE s.tenant_id = $1 AND s.chat_available AND (
-           (length(aliases.name_alias) >= 2 AND strpos($2, ' ' || aliases.name_alias || ' ') > 0) OR
-           (aliases.domain_alias <> '' AND strpos($2, ' ' || aliases.domain_alias || ' ') > 0) OR
-           (length(aliases.host_label) >= 4 AND aliases.host_label NOT IN ('sites', 'github', 'linktr', 'medium')
-             AND strpos($2, ' ' || aliases.host_label || ' ') > 0)
-         )
+         CROSS JOIN LATERAL (SELECT split_part(aliases.name_alias, ' ', 1) AS name) AS short
+         WHERE s.tenant_id = $1 AND s.chat_available
        ), latest AS (
          SELECT DISTINCT ON (business_id, location_id) * FROM candidates
+         WHERE match_strength > 0 AND match_strength = (SELECT max(match_strength) FROM candidates)
          ORDER BY business_id, location_id, published_at DESC, id DESC
        )
        SELECT business_id AS "businessId", id AS "snapshotId", business_name AS "businessName",

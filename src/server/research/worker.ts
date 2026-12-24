@@ -106,8 +106,8 @@ async function runJob(job: ClaimedJob) {
     if (stopped()) return;
     if (!result.revision) return await fail("needs_input", "We could not match the business with confidence. Confirm its name, website and location.");
     if (Date.now() >= accepted + 52_000) return await fail("failed", "There was not enough time to prepare the report. Please retry.");
-    if (external.outcome.reasonCode === "usage_restricted") {
-      result.revision.coverage.limitations.push("No matching independent directory entry or configured publication was found.");
+    if (external.outcome.reasonCode === "no_citations") {
+      result.revision.coverage.limitations.push("Independent search did not find a matching source with usable citations.");
     }
     const publishStarted = Date.now();
     const published = await publishJob(job, result.revision);

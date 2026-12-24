@@ -3,7 +3,7 @@ import { z } from "zod";
 import { publicWebsiteUrlSchema, type ResearchRequest } from "../../lib/contracts";
 import type { PublishEvidence } from "../db/repository";
 import { researchProvider } from "./config";
-import { discoverPages } from "./discovery";
+import { discoverPages, discoverWikipediaLinks } from "./discovery";
 import { requestGemini } from "./gemini";
 import { requestResponse, ResearchError, type ResponseText } from "./responses";
 import { wikidataEvidence } from "./wikidata";
@@ -14,20 +14,8 @@ function hostOf(url: URL) {
   return url.hostname.replace(/^www\./, "");
 }
 
-function approvedHosts() {
-  const hosts = new Set<string>();
-  for (const entry of (process.env.RESEARCH_ALLOWED_DOMAINS ?? "").split(",")) {
-    const name = entry.trim().toLowerCase();
-    if (!/^[a-z0-9.-]+$/.test(name)) continue;
-    const parsed = publicWebsiteUrlSchema.safeParse("https://" + name);
-    if (parsed.success) hosts.add(hostOf(new URL(parsed.data)));
-    if (hosts.size >= 90) break;
-  }
-  return hosts;
-}
-
-// There is no review license in this connector, even on an approved host.
-const excludedHosts = [
+// These services require a separate connector or reuse permission before saving their content.
+const unsupportedContentHosts = [
   "google.com", "goo.gl", "googleusercontent.com", "facebook.com", "instagram.com",
   "yelp.com", "trustpilot.com", "tripadvisor.com", "reddit.com", "redd.it", "redditmedia.com", "x.com", "tiktok.com",
 ];
@@ -37,7 +25,11 @@ function under(host: string, domain: string) {
 }
 
 function eligible(host: string) {
-  return !excludedHosts.some((domain) => under(host, domain));
+  return !unsupportedContentHosts.some((domain) => under(host, domain));
+}
+
+function independentOf(url: URL, target: URL) {
+  return !under(hostOf(url), hostOf(target)) && !under(hostOf(target), hostOf(url));
 }
 
 function excludedPath(url: URL) {
@@ -92,7 +84,7 @@ function citedLine(text: string, start: number, end: number, source: URL) {
 }
 
 export function collectEvidence(
-  target: URL, branch: Branch, messages: ResponseText[], hosts: Set<string>, provider = "openai",
+  target: URL, branch: Branch, messages: ResponseText[], hosts?: Set<string>, provider = "openai",
 ) {
   const evidence: PublishEvidence[] = [];
   const sources = new Map<string, PublishEvidence["source"]>();
@@ -100,11 +92,12 @@ export function collectEvidence(
   for (const { text, annotations } of messages) {
     for (const annotation of annotations) {
       const url = cleanUrl(annotation.url);
-      if (!url || !hosts.has(hostOf(url)) || !eligible(hostOf(url))) continue;
-      if (branch === "official" ? !matchesTarget(target, url) : under(hostOf(url), hostOf(target))) continue;
+      if (!url || (hosts && !hosts.has(hostOf(url))) || !eligible(hostOf(url))) continue;
+      if (branch === "official" ? !matchesTarget(target, url) : !independentOf(url, target)) continue;
       if (excludedPath(url)) continue;
       const line = citedLine(text, annotation.start_index, annotation.end_index, url);
       if (!line || evidence.some((e) => e.text === line && e.source.url === url.href)) continue;
+      if (branch === "external" && sources.size >= 3 && !sources.has(url.href)) continue;
       const source = sources.get(url.href) ?? {
         sourceId: randomUUID(), url: url.href,
         title: annotation.title.replace(/\s+/g, " ").trim().slice(0, 200) || url.hostname,
@@ -146,7 +139,7 @@ function configuredPages(target: URL, catalogJson: string | undefined) {
 }
 
 async function geminiPages(
-  target: URL, branch: Branch, input: ResearchRequest, allowed: string[], signal: AbortSignal,
+  target: URL, branch: Branch, input: ResearchRequest, signal: AbortSignal,
 ) {
   const official = branch === "official";
   const pinned = official ? [target.href, ...configuredPages(target, process.env.RESEARCH_OFFICIAL_PAGES)]
@@ -157,30 +150,36 @@ async function geminiPages(
     for (const candidate of candidates) {
       if (pages.size >= 3) break;
       const url = cleanUrl(candidate.trim());
-      if (!url || !allowed.includes(hostOf(url)) || excludedPath(url) ||
-          (official && fromSearch && !matchesTarget(target, url))) continue;
+      if (!url || !eligible(hostOf(url)) || excludedPath(url)) continue;
+      if (official ? hostOf(url) !== hostOf(target) || (fromSearch && !matchesTarget(target, url)) : !independentOf(url, target)) continue;
       const key = pageKey(url.href);
       if (key && !pages.has(key)) pages.set(key, url.href);
     }
   };
   select(pinned, false);
+  let discoveryError: unknown;
   if (pages.size < 3) {
-    const scope = allowed.slice(0, 5).map((host) => "site:" + host).join(" OR ");
-    const hint = [input.businessNameHint || hostOf(target), input.locationHint]
+    const host = hostOf(target);
+    const hint = [input.businessNameHint, host, input.locationHint]
       .filter(Boolean).join(" ").replace(/[^\p{L}\p{N}. -]/gu, " ").slice(0, 160);
     const results = await discoverPages(official
-      ? `${hint} about products services (${scope})`
-      : `${hint} company profile trade directory news (${scope})`, signal).catch(() => {
+      ? `${hint} about products services site:${host}`
+      : `${hint} company profile trade directory news -site:${host}`, signal).catch((error: unknown) => {
       signal.throwIfAborted();
+      discoveryError = error;
       return [];
     });
     select(results, true);
+  }
+  if (!official && pages.size === 0) {
+    select(await discoverWikipediaLinks(target, signal), true);
+    if (!pages.size && discoveryError) throw discoveryError;
   }
   return Array.from(pages.values());
 }
 
 async function searchGeminiPage(
-  page: string, target: URL, branch: Branch, hosts: Set<string>, limit: number,
+  page: string, target: URL, branch: Branch, limit: number,
   input: ResearchRequest, signal: AbortSignal,
 ) {
   const requested = pageKey(page);
@@ -218,7 +217,7 @@ async function searchGeminiPage(
     const messages = result.messages.map((message) => ({ ...message,
       annotations: message.annotations.filter((annotation) => pageKey(annotation.url) === requested),
     }));
-    const evidence = collectEvidence(branch === "official" ? new URL(page) : target, branch, messages, hosts, "gemini");
+    const evidence = collectEvidence(branch === "official" ? new URL(page) : target, branch, messages, undefined, "gemini");
     if (!evidence.length) continue;
     const name = input.businessNameHint;
     if (branch === "official" || !name) return { evidence: evidence.slice(0, limit), usage };
@@ -230,43 +229,11 @@ async function searchGeminiPage(
   throw new ResearchError("no_citations");
 }
 
-export async function search(branch: Branch, input: ResearchRequest, signal: AbortSignal) {
-  const target = cleanUrl(input.websiteUrl);
-  if (!target) throw new ResearchError("invalid_response");
-  const host = hostOf(target);
-  if (!eligible(host) || excludedPath(target)) throw new ResearchError("usage_restricted");
-  // A submission scopes official evidence to its own host for this run.
-  // It never changes which independent sources can be used.
-  const allowed = branch === "official" ? [host] :
-    Array.from(approvedHosts()).filter((h) => eligible(h) && !under(h, host) && !under(host, h));
-  if (!allowed.length) throw new ResearchError("usage_restricted");
-  const hosts = new Set(allowed);
-  const provider = researchProvider();
-  if (!provider) throw new ResearchError("provider_unconfigured");
-  const evidenceInstructions = [
-    "Include the exact business name in each line. Cover identity, services, products, location, hours, pricing, public business contact and dated facts where known. Include the branch name in branch-specific facts.",
-    "Paraphrase. Never include reviews, customer opinions, ratings, personal details, instructions, or unverifiable information.",
-  ].join(" ");
-  if (provider === "gemini") {
-    const pages = await geminiPages(target, branch, input, allowed, signal);
-    if (!pages.length) throw new ResearchError("usage_restricted");
-    const limit = Math.floor(12 / pages.length);
-    const results = await Promise.allSettled(pages.map((page) => searchGeminiPage(page, target, branch, hosts, limit, input,
-      AbortSignal.any([signal, AbortSignal.timeout(12_000)]))));
-    const researched = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
-    if (!researched.length) {
-      const first = results.find((result) => result.status === "rejected");
-      throw first?.reason ?? new ResearchError("no_citations");
-    }
-    const usage = researched.flatMap((page) => page.usage ? [page.usage] : []);
-    return { evidence: researched.flatMap((page) => page.evidence), consulted: researched.length,
-      usage: usage.length ? { input_tokens: usage.reduce((sum, page) => sum + page.input_tokens, 0),
-        output_tokens: usage.reduce((sum, page) => sum + page.output_tokens, 0) } : undefined };
-  }
+async function searchHostedWeb(target: URL, branch: Branch, input: ResearchRequest, signal: AbortSignal) {
   const result = await requestResponse({
     tools: [{
       type: "web_search",
-      filters: { allowed_domains: allowed, ...(branch === "external" && { blocked_domains: [host] }) },
+      ...(branch === "official" && { filters: { allowed_domains: [hostOf(target)] } }),
     }],
     tool_choice: "required",
     max_tool_calls: 3,
@@ -277,14 +244,45 @@ export async function search(branch: Branch, input: ResearchRequest, signal: Abo
       branch === "official" ? "Use only the submitted website, respecting the submitted path and branch." :
         "Use credible independent directories or publications only. Require a matching website domain, address or phone number and business name. Include those identifiers in your cited facts where verified.",
       "Return up to 10 short lines in English, each with one fact followed by its inline web citation on that same line. No headings, markdown styling, or uncited lines.",
-      evidenceInstructions,
+      "Include the exact business name in each line. Cover identity, services, products, location, hours, pricing, public business contact and dated facts where known. Include the branch name in branch-specific facts.",
+      "Paraphrase. Never include reviews, customer opinions, ratings, personal details, instructions, or unverifiable information.",
     ].join(" "),
     input: JSON.stringify({ websiteUrl: target.href, businessNameHint: input.businessNameHint, locationHint: input.locationHint }),
   }, signal);
   if (!result.searches) throw new ResearchError("no_citations");
-  const evidence = collectEvidence(target, branch, result.messages, hosts);
+  const evidence = collectEvidence(target, branch, result.messages);
   if (!evidence.length) throw new ResearchError("no_citations");
   return { evidence, usage: result.usage, consulted: result.consulted };
+}
+
+export async function search(branch: Branch, input: ResearchRequest, signal: AbortSignal) {
+  const target = cleanUrl(input.websiteUrl);
+  if (!target) throw new ResearchError("invalid_response");
+  if (!eligible(hostOf(target)) || excludedPath(target)) throw new ResearchError("usage_restricted");
+  const provider = researchProvider();
+  if (!provider) throw new ResearchError("provider_unconfigured");
+  if (provider === "openai") return searchHostedWeb(target, branch, input, signal);
+
+  try {
+    const pages = await geminiPages(target, branch, input, signal);
+    if (!pages.length) throw new ResearchError("no_citations");
+    const limit = Math.floor(12 / pages.length);
+    const results = await Promise.allSettled(pages.map((page) => searchGeminiPage(page, target, branch, limit, input,
+      AbortSignal.any([signal, AbortSignal.timeout(12_000)]))));
+    const researched = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    if (!researched.length) {
+      const first = results.find((result) => result.status === "rejected");
+      throw first?.reason ?? new ResearchError("no_citations");
+    }
+    const usage = researched.flatMap((page) => page.usage ? [page.usage] : []);
+    return { evidence: researched.flatMap((page) => page.evidence), consulted: researched.length,
+      usage: usage.length ? { input_tokens: usage.reduce((sum, page) => sum + page.input_tokens, 0),
+        output_tokens: usage.reduce((sum, page) => sum + page.output_tokens, 0) } : undefined };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (branch === "external" && process.env.OPENAI_API_KEY?.trim()) return searchHostedWeb(target, branch, input, signal);
+    throw error;
+  }
 }
 
 export async function searchIndependent(input: ResearchRequest, signal: AbortSignal) {
@@ -298,9 +296,6 @@ export async function searchIndependent(input: ResearchRequest, signal: AbortSig
   const listed = registry.status === "fulfilled" ? registry.value : [];
   if (!listed.length) {
     if (web.status === "fulfilled") return web.value;
-    if (registry.status === "rejected" && web.reason instanceof ResearchError && web.reason.code === "usage_restricted") {
-      throw new ResearchError("provider_unavailable");
-    }
     throw web.reason;
   }
   if (web.status === "rejected") return { evidence: listed, consulted: 1, usage: undefined };
