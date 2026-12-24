@@ -5,7 +5,7 @@
 1. Create a private workspace with an email and password or sign in to an existing workspace. Enter a public business website URL. Optionally supply a business name or location hint and configure the agent while research runs.
 2. See progress for official-site research, external research, and publication. Reopening the page resumes the same run.
 3. Review a dated business profile with clickable citations, source coverage, unresolved conflicts, and missing information. Confirm the intended business or location when evidence is ambiguous.
-4. Download a private PDF or Markdown knowledge document from the published research revision. Ask questions of the personalized agent and receive answers supported by the same business knowledge base.
+4. Download a private PDF or Markdown knowledge document from the published research revision. Ask questions and follow-ups of the personalized agent and receive answers with citations to the same business knowledge base.
 5. Update the agent name, language, tone, formality, verbosity, and approved style guidance independently of research. Preview the communication style before saving.
 6. Refresh research or supply authorized business material when source coverage is limited. Optional video is a separate background deliverable with its own status.
 7. Use Gemini live web search for public business questions. The result and Google's associated suggestions are displayed to the requester for that search.
@@ -20,6 +20,7 @@
 - Reddit discussions require an approved access and reuse agreement before being processed, indexed, persisted or exported.
 - Persist allowed evidence, claims, and retrieval passages in Railway PostgreSQL with pgvector. Scope every operation to the signed-in tenant, business, location when selected, and published revision.
 - Apply personality to the wording only. Ask for clarification when the location is uncertain and abstain when the available evidence cannot support the requested fact.
+- Use recent user questions to interpret follow-ups. Support factual answers with authorized evidence from the selected research revision.
 
 ## Acceptance for the 60-second experience
 

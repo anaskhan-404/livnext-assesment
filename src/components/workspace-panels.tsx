@@ -4,6 +4,8 @@ import {
   agentProfileSchema,
   agentTones,
   agentVerbosities,
+  chatHistoryLimit,
+  chatHistoryQuestionLimit,
   type AgentProfile,
   type ChatResult,
   type Citation,
@@ -233,7 +235,12 @@ export function ChatPanel({ snapshot, businessId, profile }: { snapshot?: Snapsh
       const result = await workspaceRequest<ChatResult>(`/api/businesses/${encodeURIComponent(businessId)}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question, snapshotId: snapshot.snapshotId, ...(snapshot.locationId && { locationId: snapshot.locationId }) }),
+        body: JSON.stringify({
+          message: question,
+          previousQuestions: history.slice(-chatHistoryLimit).map(({ question }) => question.slice(0, chatHistoryQuestionLimit)),
+          snapshotId: snapshot.snapshotId,
+          ...(snapshot.locationId && { locationId: snapshot.locationId }),
+        }),
         signal: AbortSignal.timeout(30000),
       });
       setHistory((previous) => [...previous, { question, result }]);

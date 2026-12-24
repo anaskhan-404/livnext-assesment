@@ -10,7 +10,7 @@ export function POST(request: NextRequest, context: { params: Promise<{ business
     const tenantId = await requireTenant(request);
     const businessId = validateId((await context.params).businessId);
     const input = validate(chatRequestSchema, await requestJson(request));
-    const result = await answerChat(tenantId, businessId, input);
+    const result = await answerChat(tenantId, businessId, input, request.signal);
     if (!result) throw notFound();
     if (result === "unavailable") {
       throw new HttpError(409, "chat_unavailable", "Chat is not yet available for this research revision.", true);

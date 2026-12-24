@@ -7,7 +7,7 @@ Livnext turns a public business website into a cited research profile. Workspace
 - A Next.js dashboard for workspace sign-in, research history, progress, citations, and agent preferences.
 - Official-site research through Gemini URL Context or OpenAI hosted web search. External research runs in parallel when eligible sources are configured. The server checks approved sources and validates evidence before publishing.
 - A standalone Node.js worker backed by PostgreSQL. Run IDs, job leases, and publication deadlines let the dashboard resume an existing run and show a partial result or a recovery state when needed.
-- Tenant-scoped storage, PostgreSQL full-text retrieval for cited chat, and private PDF downloads tied to the same published revision. Agent style settings are versioned separately from research.
+- Cited chat retrieves claims and passages from the selected PostgreSQL revision and uses Gemini or OpenAI to answer questions and follow-ups. Private PDF downloads use the same revision. Agent style settings are versioned separately from research.
 
 ## Run locally
 
@@ -24,7 +24,7 @@ Apply the migrations and configure the application login using the [Railway data
 
 For research, configure `DATABASE_WORKER_URL` and `GEMINI_API_KEY` using `.env.example`. Users can submit a public business website directly. Gemini reads the submitted page through [URL Context](https://ai.google.dev/gemini-api/docs/url-context). For independent corroboration, add approved publication or directory hosts to `RESEARCH_ALLOWED_DOMAINS` and configure their page URLs or optional search discovery. Gemini takes precedence if both provider keys are set. The OpenAI connector uses `OPENAI_API_KEY` when the Gemini key is absent.
 
-Restart the web process after configuring it. In a separate terminal, start the worker from the project directory.
+Set `GEMINI_API_KEY` or `OPENAI_API_KEY` in the web process environment for generated chat answers. Without a key, chat can still return matching saved claims. Restart the web process after configuring it. In a separate terminal, start the worker from the project directory.
 
 ```sh
 npm run worker:dev

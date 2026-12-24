@@ -70,5 +70,5 @@ export type ChatContext =
       profile: AgentProfile;
       profileVersion: number;
       claims: PublishedClaim[];
-      passages: { text: string; citation: Citation }[];
+      passages: { text: string; citation: Citation; claimIds?: string[] }[];
     };

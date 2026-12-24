@@ -120,8 +120,12 @@ export const researchRunStatusSchema = researchAdmissionSchema.extend({
 });
 export type ResearchRunStatus = z.infer<typeof researchRunStatusSchema>;
 
+export const chatHistoryLimit = 3;
+export const chatHistoryQuestionLimit = 200;
+
 export const chatRequestSchema = z.strictObject({
   message: z.string().trim().min(1).max(2000),
+  previousQuestions: z.array(z.string().trim().min(1).max(chatHistoryQuestionLimit)).max(chatHistoryLimit).optional(),
   snapshotId: z.uuid().optional(),
   locationId: z.uuid().optional(),
 });

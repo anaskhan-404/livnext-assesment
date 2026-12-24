@@ -17,7 +17,7 @@ The first vertical slice uses PostgreSQL for durable work and private PDF storag
 3. Install with `npm ci`. Run the web process with `npm run dev`. In a separate terminal, use `npm run worker:dev` locally or deploy the compiled worker with `npm run worker` and the worker environment variables set.
 4. Create a workspace account on the dashboard. Prove the 60-second outcome with real provider credentials, approved source fixtures, and browser timing under the agreed test load.
 
-The current implementation uses Gemini Interactions or OpenAI Responses with JSON Schema and local Zod validation, and PostgreSQL lexical retrieval for cited chat. Embedding ingestion and vector retrieval, conversation history, same-revision PDF retries, authorized document upload, optional video, and a measured launch SLO remain follow-up work.
+The current implementation uses Gemini Interactions or OpenAI Responses with JSON Schema and local Zod validation for claim extraction and cited chat. Chat retrieves published claims and matching PostgreSQL passages, then generates an answer with server-resolved citations. The dashboard provides recent user questions to clarify follow-ups. On provider failure or invalid output, chat can fall back to relevant saved claims. Embedding ingestion, vector retrieval, persisted conversation history, same-revision PDF retries, authorized document upload, optional video, and a measured launch SLO remain follow-up work.
 
 The private Markdown knowledge document is generated from the immutable revision behind chat retrieval. Refresh publishes another revision and keeps the old document addressable. Independent search checks CC0 Wikidata records in parallel with approved directories and publications.
 

@@ -40,11 +40,16 @@ const snapshotFields = `s.*, l.name AS location_name FROM livnext.snapshots AS s
   LEFT JOIN livnext.locations AS l ON (l.tenant_id, l.business_id, l.id) = (s.tenant_id, s.business_id, s.location_id)`;
 const sourceFields = "s.id AS source_id, s.url, s.title, s.kind AS source_kind, s.observed_at, s.retrieved_at";
 
+const searchStopWords = new Set([
+  "about", "and", "any", "are", "been", "business", "can", "could", "does", "for", "from", "have", "how",
+  "its", "not", "or", "please", "some", "tell", "than", "that", "the", "their", "there", "these", "they",
+  "this", "was", "were", "what", "when", "where", "which", "who", "will", "with", "would", "you", "your",
+]);
+
 function searchText(message: string) {
-  const functions = new Set(["what", "when", "where", "which", "your", "about", "does", "they", "this", "that", "have",
-    "with", "from", "were", "been", "could", "there", "would", "please", "tell", "their", "business"]);
-  const words = message.toLowerCase().match(/[\p{L}\p{N}]{2,40}/gu) ?? [];
-  return [...new Set(words.filter((word) => !functions.has(word)))].slice(0, 24).join(" OR ");
+  const words = message.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return [...new Set(words.filter((word) => word.length >= 2 && word.length <= 40 && !searchStopWords.has(word)))]
+    .slice(0, 24).join(" OR ");
 }
 
 async function listClaims(client: PoolClient, scope: string[], use: "display" | "chat" | "export" = "display") {
@@ -81,23 +86,41 @@ async function listClaims(client: PoolClient, scope: string[], use: "display" | 
   return [...claims.values()].map((claim) => publishedClaimSchema.parse(claim));
 }
 
-async function listPassages(client: PoolClient, scope: string[], query: string) {
-  if (!query) return [];
-  const result = await client.query<SourceRow & { attributed_text: string }>(
-    `SELECT e.attributed_text, ${sourceFields}
+async function listPassages(client: PoolClient, scope: string[], queries: string[]) {
+  if (!queries.length) return [];
+  const result = await client.query<SourceRow & { attributed_text: string; claim_ids: string[] }>(
+    `WITH search_queries AS (
+       SELECT priority, websearch_to_tsquery('simple', text) AS exact,
+         websearch_to_tsquery('english', text) AS stemmed
+       FROM unnest($4::text[]) WITH ORDINALITY AS input(text, priority)
+     )
+     SELECT e.attributed_text, linked.claim_ids, ${sourceFields}
      FROM livnext.passages AS p
      JOIN livnext.evidence AS e
        ON (e.tenant_id, e.business_id, e.snapshot_id, e.id) = (p.tenant_id, p.business_id, p.snapshot_id, p.evidence_id)
      JOIN livnext.sources AS s
        ON (s.tenant_id, s.business_id, s.snapshot_id, s.id) = (e.tenant_id, e.business_id, e.snapshot_id, e.source_id)
+     JOIN LATERAL (
+       SELECT array_agg(ce.claim_id ORDER BY ce.claim_id) AS claim_ids
+       FROM livnext.claim_evidence AS ce
+       WHERE (ce.tenant_id, ce.business_id, ce.snapshot_id, ce.evidence_id) =
+         (p.tenant_id, p.business_id, p.snapshot_id, p.evidence_id)
+     ) AS linked ON linked.claim_ids IS NOT NULL
+     CROSS JOIN LATERAL (SELECT to_tsvector('english', e.attributed_text) AS terms) AS english
+     JOIN LATERAL (
+       SELECT q.priority, 2 * ts_rank(p.search_terms, q.exact, 32) + ts_rank(english.terms, q.stemmed, 32) AS score
+       FROM search_queries AS q
+       WHERE p.search_terms @@ q.exact OR english.terms @@ q.stemmed
+       ORDER BY q.priority
+       LIMIT 1
+     ) AS ranked ON true
      WHERE p.tenant_id = $1 AND p.business_id = $2 AND p.snapshot_id = $3
        AND e.display_allowed AND e.retain_allowed AND e.process_allowed AND e.index_allowed
-       AND p.search_terms @@ websearch_to_tsquery('simple', $4)
-     ORDER BY ts_rank(p.search_terms, websearch_to_tsquery('simple', $4)) DESC, p.evidence_id
+     ORDER BY ranked.priority, ranked.score DESC, p.evidence_id
      LIMIT 8`,
-    [...scope, query],
+    [...scope, queries],
   );
-  return result.rows.map((row) => ({ text: row.attributed_text, citation: toCitation(row) }));
+  return result.rows.map((row) => ({ text: row.attributed_text, citation: toCitation(row), claimIds: row.claim_ids }));
 }
 
 export async function getSnapshotForRun(
@@ -127,6 +150,7 @@ export async function getSnapshotForRun(
 
 export async function retrieveChatContext(
   tenantId: string, businessId: string, message: string, snapshotId?: string, locationId?: string,
+  previousQuestions: readonly string[] = [],
 ): Promise<ChatContext | null> {
   return tenantTransaction(tenantId, async (client) => {
     const business = await client.query<{ current_snapshot_id: string | null }>(
@@ -146,9 +170,9 @@ export async function retrieveChatContext(
     if (!snapshot.chat_available) return { chatAvailable: false };
     const profile = await readAgentProfile(client, tenantId, businessId);
     if (!profile) return { chatAvailable: false };
-    const query = searchText(message);
+    const queries = [message, ...previousQuestions.slice(-3).reverse()].map(searchText).filter(Boolean);
     const claims = await listClaims(client, scope, "chat");
-    const passages = await listPassages(client, scope, query);
+    const passages = await listPassages(client, scope, queries);
     return {
       chatAvailable: true,
       snapshotId: snapshot.id,

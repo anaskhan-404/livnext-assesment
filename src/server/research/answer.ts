@@ -82,10 +82,19 @@ function rankClaims(context: AvailableContext, message: string) {
   return candidates.sort((a, b) => b.score - a.score).map((entry) => entry.claim);
 }
 
+function chatLabels(context: AvailableContext) {
+  const lang = context.profile.language.toLowerCase().split("-")[0];
+  return copy[lang as keyof typeof copy] ?? copy.en;
+}
+
+export function chatStatusReply(context: AvailableContext, status: Exclude<ChatResult["status"], "answered">) {
+  const key = { insufficient_evidence: "missing", needs_location: "location", conflicting_evidence: "conflict" } as const;
+  return chatLabels(context)[key[status]];
+}
+
 export function composeAnswer(context: AvailableContext, request: ChatRequest): ChatResult {
   const profile = context.profile;
-  const lang = profile.language.toLowerCase().split("-")[0];
-  const labels = copy[lang as keyof typeof copy] ?? copy.en;
+  const labels = chatLabels(context);
   const citations: Citation[] = [];
   const result = (status: ChatResult["status"], answer: string) => chatResultSchema.parse({
     status, answer, snapshotId: context.snapshotId, agentProfileVersion: context.profileVersion, citations,
